@@ -6,11 +6,12 @@ the first local session (PRs #12–#16), and on 30 December 2026 after a second 
 
 ## Where things stand
 
-- `main` is green (CI on Node 22 and Node 20), 877 tests.
-- Merged: PRs #3–#17.
-- The corrections of the second audit are on the branch `fix/audit-corrections`: 1,377 tests,
-  `npm audit`: 0 vulnerabilities, one changeset per lot (minor for the seven packages).
-- Published on npm (without these corrections):
+- `main` is green (CI on Node 22 and Node 20), 1,377 tests.
+- Merged: PRs #3–#18.
+- The corrections of the second audit are on `main` (PR #18), `npm audit`: 0
+  vulnerabilities. They are released by the version PR: `geocore` 2.0.0 (major, because its
+  exported schemas are now Zod 4 schemas) and a minor version of the six other packages.
+- Published on npm before that release:
 
 | Package | Version |
 | --- | --- |

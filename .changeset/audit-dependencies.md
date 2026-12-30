@@ -1,8 +1,8 @@
 ---
-"@mormo_mossaab/geocore": minor
+"@mormo_mossaab/geocore": major
 ---
 
-Security: upgrade the runtime dependency `zod` from 3.x to `^4.6.7`, which fixes a memory exhaustion while validating oversized constrained collections (GHSA-mrhx-c7xc-m3w5).
+**Breaking: the exported schemas are now Zod 4 schemas.** Upgrade the runtime dependency `zod` from 3.x to `^4.6.7`, which fixes a memory exhaustion while validating oversized constrained collections (GHSA-mrhx-c7xc-m3w5).
 
 **Who is affected.** The exported schemas (`knowledgeObjectSchema`, `routeEntrySchema`…) are now Zod 4 schemas:
 
