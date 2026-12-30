@@ -1,14 +1,16 @@
-# Handoff — state of the project (15 October 2026)
+# Handoff — state of the project (30 December 2026)
 
 Written at the end of the cloud session that ran the audit and the correction lots A, B and C,
 for the next session (local Claude Code on the owner's PC). Updated on 15 October 2026 after
-the first local session (PRs #12–#16).
+the first local session (PRs #12–#16), and on 30 December 2026 after a second audit.
 
 ## Where things stand
 
-- `main` is green (CI on Node 22 and Node 20), 877 tests, `npm audit`: 0 vulnerabilities.
-- Merged: PRs #3–#16. No open PR.
-- Published on npm:
+- `main` is green (CI on Node 22 and Node 20), 877 tests.
+- Merged: PRs #3–#17.
+- The corrections of the second audit are on the branch `fix/audit-corrections`: 1,377 tests,
+  `npm audit`: 0 vulnerabilities, one changeset per lot (minor for the seven packages).
+- Published on npm (without these corrections):
 
 | Package | Version |
 | --- | --- |
@@ -36,21 +38,33 @@ The details are in `docs/PROJECT_AUDIT_REPORT.md` §10 and in each package's `CH
 - **Node**: `engines >=20`.
 - **API reference**: `docs/api/README.md`.
 
+Second audit (December 2026), details in §10 of the audit report:
+
+- **Answers** keep headings and comparison signs, compare numbers with their unit, and return
+  nothing unless the object covers every meaningful word of the question.
+- **`createExposurePolicy`** is the only rule for what may be shown around an object (entities,
+  collections, sources, citations, media, relationships). Use it in any new channel.
+- **Search** is real BM25; **zod 4** replaces zod 3; the SQL adapter stores collections, taxonomy
+  and glossary; the CLI blocks misspelled `visibility`/`status` and removes stale export files.
+
 ## Open work
 
 1. **Owner actions (not code):**
-   - Tell API clients that non-public resources now answer `404` (not `403`) and that the
-     key must move from `?apiKey=` to the `X-Api-Key` / `Authorization: Bearer` header.
    - Wherever `geocore serve` runs in a container, add `--host 0.0.0.0` (the default is now
      `127.0.0.1`). The repository contains no container or deployment files; this applies to
      wherever it is deployed.
 2. **Future: semantic grounding.** `verifyAnswerGrounding` is lexical: it checks that each
-   sentence's content words appear in the evidence. It cannot detect a negation or a changed
-   number that reuses the same words. Since answers are extractive (copied from the source),
+   sentence's content words appear in the evidence. It detects a changed number
+   or unit, but not a negation, and it knows no synonyms. Since answers are extractive (copied from the source),
    the risk is low today; it matters if generated (LLM) answers are ever added. Possible
    approach: an optional embedding/NLI check behind an interface, keeping the lexical check
    as the default and as the zero-dependency fallback.
-3. **Optional cleanups noticed during the audit:**
+3. **Optional cleanups noticed during the audits:**
+   - `draft: true`, `private: true` and `visible: false` in a frontmatter only give a warning, and
+     the object is still published; they could become errors.
+   - The server has no rate limiting (`/api/search`, `/api/answer`).
+   - The JSON-LD author is absent for `rtimidental`: the dataset only has the id
+     `author_dr_mossaab_rtimi`. Adding a `person` entity with that id publishes the name.
    - `exports` maps are deliberately absent (they would break deep imports such as
      `dist/widget/geocore-widget.js`); adding them is a major-version decision.
    - The Studio and the landing page are static; the Studio runs browser ports of the

@@ -5,6 +5,7 @@ import { readKnowledgeFiles } from "../fs/read-knowledge-files.js";
 import { writeExportBundle } from "../fs/write-export-bundle.js";
 import { loadKnowledgeDataset, runValidationPipeline, generateStaticExport, type StaticExportBundle } from "@mormo_mossaab/geocore";
 import { formatExportSummary } from "../output/format-export-summary.js";
+import { yellow } from "../output/terminal-colors.js";
 import { CliError } from "../utils/cli-error.js";
 
 export async function exportCommand(flags: {
@@ -16,7 +17,7 @@ export async function exportCommand(flags: {
   mode?: "public" | "internal";
   force?: boolean;
   json?: boolean;
-}): Promise<{ bundle: StaticExportBundle; writtenFiles: string[] }> {
+}): Promise<{ bundle: StaticExportBundle; writtenFiles: string[]; removedFiles: string[] }> {
   const config = loadConfig(flags.config, {
     knowledgeDir: flags.knowledgeDir,
     outputDir: flags.outputDir,
@@ -84,10 +85,14 @@ export async function exportCommand(flags: {
     includeSitemap: config.export?.includeSitemap,
   });
 
-  const { writtenFiles } = await writeExportBundle({
+  const { writtenFiles, removedFiles, warnings } = await writeExportBundle({
     bundle,
     outputDir: effectiveOutputDir,
   });
+
+  for (const warning of warnings) {
+    console.error(yellow(`Warning: ${warning}`));
+  }
 
   if (flags.json) {
     console.log(
@@ -98,14 +103,15 @@ export async function exportCommand(flags: {
           siteUrl: bundle.siteUrl,
           language: bundle.language,
           writtenFiles,
+          removedFiles,
         },
         null,
         2
       )
     );
   } else {
-    console.log(formatExportSummary({ bundle, writtenFiles }));
+    console.log(formatExportSummary({ bundle, writtenFiles, removedFiles }));
   }
 
-  return { bundle, writtenFiles };
+  return { bundle, writtenFiles, removedFiles };
 }

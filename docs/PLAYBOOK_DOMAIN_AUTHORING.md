@@ -45,11 +45,6 @@ citations:
   - "cit_has_parodontologie_2018"
 media:
   - "media_ultrasonic_scaler_diagram"
-relationships:
-  - type: "explains"
-    targetId: "entity_scaling"
-  - type: "prevents"
-    targetId: "entity_periodontitis"
 ---
 
 # Le détartrage abîme-t-il les dents ?
@@ -74,9 +69,16 @@ Un détartrage annuel ou semestriel prévient le déchaussement et la gingivite.
 | `summary` | `string` | 1-2 sentence executive summary used in snippets & RAG context. |
 | `slug` | `string` | URL-safe slug for web routing. |
 | `language` | `string` | ISO 639-1 code (`fr`, `ar`, `en`). |
-| `status` | `enum` | `"draft"`, `"review"`, `"published"`, `"deprecated"`. |
+| `status` | `enum` | `"draft"`, `"review"`, `"published"`, `"archived"`. Only `"published"` objects can be public. |
 | `visibility`| `enum` | `"public"` (visible on site/search), `"internal"`, `"private"`. |
 | `author` | `string` | Verified domain author or clinician name. |
+
+- The frontmatter accepts quoted values, lists, nested maps and comments. Other YAML constructs
+  (multi-line text, anchors, inline maps) are errors that give the line number.
+- A misspelled `visibility` or `status` is an error and the object is not loaded, so a typo cannot
+  publish it. Any other unknown field gives a warning. In particular, `draft: true` or
+  `private: true` has **no effect**: use `status` and `visibility`.
+- Relationships are declared in their own JSON file of type `relationship`, not in the frontmatter.
 
 ---
 

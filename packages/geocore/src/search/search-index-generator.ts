@@ -3,12 +3,13 @@ import { ResolvedMetadata } from "../types/metadata.js";
 import { KnowledgeRelationship } from "../types/relationship.js";
 import { KnowledgeEntity } from "../types/entity.js";
 import { KnowledgeCollection } from "../types/collection.js";
-import { KnowledgeCitation } from "../types/citation.js";
+import { KnowledgeCitation, KnowledgeSource } from "../types/citation.js";
 import { MediaAsset } from "../types/media.js";
 import { SearchIndex } from "../types/search-index.js";
 import { SearchDocument } from "../types/search-document.js";
 import { SearchIndexDiagnostic } from "../types/search.js";
 import { createSearchDocumentFromKnowledgeObject } from "./search-document.js";
+import { createReferenceIndex } from "./linked-references.js";
 import { filterSearchDocuments } from "./search-filter.js";
 import { validateSearchDocument } from "./validate-search-document.js";
 import * as codes from "../validation/validation-codes.js";
@@ -23,6 +24,8 @@ export type GenerateSearchIndexInput = {
   collections?: KnowledgeCollection[];
   citations?: KnowledgeCitation[];
   media?: MediaAsset[];
+  /** Needed to leave out citations whose source is not public. */
+  sources?: KnowledgeSource[];
   visibility?: "public" | "internal";
   language?: string;
 };
@@ -37,11 +40,6 @@ export function generateSearchIndex(input: GenerateSearchIndexInput): SearchInde
     name,
     objects,
     metadata = {},
-    relationships = [],
-    entities = [],
-    collections = [],
-    citations = [],
-    media = [],
     visibility,
     language,
   } = input;
@@ -72,19 +70,15 @@ export function generateSearchIndex(input: GenerateSearchIndexInput): SearchInde
   }
 
   // 2. Generate SearchDocuments
-  const rawDocuments: SearchDocument[] = [];
-  for (const obj of objects) {
-    const doc = createSearchDocumentFromKnowledgeObject({
-      object: obj,
-      metadata: metadata[obj.id],
-      relationships,
-      entities,
-      collections,
-      citations,
-      media,
-    });
-    rawDocuments.push(doc);
-  }
+  const referenceIndex = createReferenceIndex(input);
+  const rawDocuments: SearchDocument[] = objects.map((object) =>
+    createSearchDocumentFromKnowledgeObject({
+      object,
+      metadata: metadata[object.id],
+      audience: visibility,
+      referenceIndex,
+    })
+  );
 
   // 3. Filter documents
   const filteredDocuments = filterSearchDocuments(rawDocuments, {

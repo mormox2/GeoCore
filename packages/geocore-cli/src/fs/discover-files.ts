@@ -1,24 +1,7 @@
 import * as fs from "fs";
 import * as path from "path";
 import { CliError } from "../utils/cli-error.js";
-
-function matchesPattern(filePath: string, pattern: string, baseDir: string): boolean {
-  const normPath = filePath.replace(/\\/g, "/");
-  const normPattern = pattern.replace(/\\/g, "/");
-
-  if (normPattern.startsWith("**/*")) {
-    const ext = normPattern.slice(4);
-    return normPath.endsWith(ext);
-  }
-
-  if (normPattern.startsWith("*")) {
-    const ext = normPattern.slice(1);
-    const relative = normPath.replace(baseDir.replace(/\\/g, "/") + "/", "");
-    return relative.endsWith(ext) && !relative.includes("/");
-  }
-
-  return normPath.endsWith(normPattern);
-}
+import { matchesExclude, matchesGlob } from "./glob.js";
 
 export async function discoverKnowledgeFiles(input: {
   knowledgeDir: string;
@@ -50,16 +33,12 @@ export async function discoverKnowledgeFiles(input: {
 
   scan(knowledgeDir);
 
-  const baseDirNormalized = path.resolve(knowledgeDir).replace(/\\/g, "/");
-
   const filtered = files.filter((file) => {
-    const resolvedPath = path.resolve(file).replace(/\\/g, "/");
-
-    const isIncluded = include.some((pattern) => matchesPattern(resolvedPath, pattern, baseDirNormalized));
-    if (!isIncluded) return false;
-
-    const isExcluded = exclude.some((pattern) => matchesPattern(resolvedPath, pattern, baseDirNormalized));
-    return !isExcluded;
+    const relativePath = path.relative(knowledgeDir, file);
+    return (
+      include.some((pattern) => matchesGlob(relativePath, pattern)) &&
+      !exclude.some((pattern) => matchesExclude(relativePath, pattern))
+    );
   });
 
   return filtered.sort();

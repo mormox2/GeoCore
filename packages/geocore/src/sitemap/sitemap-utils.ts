@@ -4,6 +4,7 @@ import { ResolvedMetadata } from "../types/metadata.js";
 import { MediaAsset } from "../types/media.js";
 import { SitemapOutputType } from "../types/sitemap.js";
 import { SitemapEntry } from "../types/sitemap-entry.js";
+import { filterPublicMedia } from "../media/media-filter.js";
 import { readString } from "../internal/read-field.js";
 
 /**
@@ -61,14 +62,14 @@ export function resolveSitemapUrl(
 }
 
 /**
- * Extracts image assets from a MediaAsset array filtered to a specific object.
+ * Extracts the public, active images related to a specific object.
  */
 export function extractSitemapImages(
   objectId: string,
   media?: MediaAsset[]
 ): Array<{ url: string; title?: string; caption?: string }> {
   if (!media) return [];
-  return media
+  return filterPublicMedia(media)
     .filter(
       (m) =>
         m.type === "image" &&

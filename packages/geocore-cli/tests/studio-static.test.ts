@@ -106,7 +106,12 @@ describe("Studio packaging", () => {
       [...(useCli ? [npmCli] : []), "pack", "--dry-run", "--json"],
       { cwd: path.resolve(__dirname, ".."), encoding: "utf-8", shell: !useCli && process.platform === "win32" }
     );
-    const files = (JSON.parse(out)[0].files as Array<{ path: string }>).map((f) => f.path);
+    // npm 12 returns an object keyed by package name; earlier versions return an array.
+    type Packed = { name: string; files: Array<{ path: string }> };
+    const packed = JSON.parse(out) as Packed[] | Record<string, Packed>;
+    const entry = Array.isArray(packed) ? packed[0] : packed["@mormo_mossaab/geocore-cli"];
+    expect(entry.name).toBe("@mormo_mossaab/geocore-cli");
+    const files = entry.files.map((f) => f.path);
     for (const file of ["studio/index.html", "studio/app.js", "studio/engine.js", "studio/styles.css"]) {
       expect(files).toContain(file);
     }

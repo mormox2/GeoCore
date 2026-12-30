@@ -15,7 +15,7 @@ describe("Article Schema Tests", () => {
     version: "1.0.0",
     createdAt: "2026-06-25T10:00:00Z",
     updatedAt: "2026-06-25T10:00:00Z",
-    author: "author_test",
+    author: "Dr Test Author",
   };
 
   it("should generate core schema properties", () => {
@@ -26,7 +26,7 @@ describe("Article Schema Tests", () => {
     expect(schema.description).toBe("Article description");
     expect(schema.author).toEqual({
       "@type": "Person",
-      name: "author_test",
+      name: "Dr Test Author",
     });
     expect(schema.dateCreated).toBe("2026-06-25T10:00:00Z");
     expect(schema.dateModified).toBe("2026-06-25T10:00:00Z");
@@ -41,7 +41,7 @@ describe("Article Schema Tests", () => {
       language: "en",
       version: "1.0.0",
       status: "published",
-      author: "author_metadata",
+      author: "Dr Metadata Author",
       createdAt: "2026-06-25T09:00:00Z",
       updatedAt: "2026-06-25T11:00:00Z",
       publishedAt: "2026-06-25T11:05:00Z",
@@ -62,7 +62,7 @@ describe("Article Schema Tests", () => {
     expect(schema.description).toBe("Overridden description");
     expect(schema.author).toEqual({
       "@type": "Person",
-      name: "author_metadata",
+      name: "Dr Metadata Author",
     });
     expect(schema.dateCreated).toBe("2026-06-25T09:00:00Z");
     expect(schema.dateModified).toBe("2026-06-25T11:00:00Z");

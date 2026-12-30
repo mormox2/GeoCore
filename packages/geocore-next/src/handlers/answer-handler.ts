@@ -6,6 +6,7 @@ import {
   type VectorStore,
   type EmbeddingProvider,
 } from "@mormo_mossaab/geocore-vector";
+import { badRequest, MAX_QUERY_LENGTH } from "./bad-request.js";
 
 export type AnswerApiOptions = {
   /** Vector index to search; defaults to an in-memory index scoped to the dataset. */
@@ -44,14 +45,11 @@ export async function handleAnswerApi(
   options: AnswerApiOptions = {}
 ): Promise<Response> {
   const url = request instanceof URL ? request : new URL(request.url);
-  const question = (url.searchParams.get("q") ?? url.searchParams.get("query") ?? "").trim();
-  const maxLength = options.maxQueryLength ?? 500;
+  const question = (url.searchParams.get("q") || url.searchParams.get("query") || "").trim();
+  const maxLength = options.maxQueryLength ?? MAX_QUERY_LENGTH;
 
   if (!question || question.length > maxLength) {
-    return Response.json(
-      { status: "error", error: `Query parameter 'q' is required (max ${maxLength} characters).` },
-      { status: 400 }
-    );
+    return badRequest(`Query parameter 'q' is required (max ${maxLength} characters).`);
   }
 
   try {
@@ -62,7 +60,12 @@ export async function handleAnswerApi(
       language: url.searchParams.get("language") ?? undefined,
       visibility: "public",
     });
-    return Response.json(answer ? { status: "ok", data: answer } : { status: "no-answer", data: null });
+    if (answer) return Response.json({ status: "ok", data: answer });
+    return Response.json({
+      status: "no-answer",
+      data: null,
+      message: "No verified answer was found in the knowledge base for this question.",
+    });
   } catch (err) {
     console.error("[geocore-next] answer handler failed:", err);
     return Response.json({ status: "error", error: "Internal Server Error" }, { status: 500 });

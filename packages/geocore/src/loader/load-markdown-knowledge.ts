@@ -2,6 +2,7 @@ import type { RawKnowledgeInput } from "../types/knowledge-loader.js";
 import type { KnowledgeObject } from "../types/knowledge-object.js";
 import type { LoaderDiagnostic } from "../types/loader-diagnostic.js";
 import { parseSimpleFrontmatter } from "./frontmatter-parser.js";
+import { FRONTMATTER_METADATA_FIELDS } from "./field-names.js";
 import { loadKnowledgeObject } from "./load-knowledge-object.js";
 import { createLoaderDiagnostic, isRecord } from "./loader-utils.js";
 import {
@@ -46,7 +47,8 @@ export function loadMarkdownKnowledge(input: RawKnowledgeInput): {
   }
 
   const { data, body, diagnostics: fmDiagnostics } = parseSimpleFrontmatter(content);
-  diagnostics.push(...fmDiagnostics);
+  const documentId = typeof data.id === "string" && data.id !== "" ? data.id : input.id;
+  diagnostics.push(...fmDiagnostics.map((d) => ({ ...d, sourcePath: input.sourcePath, inputId: documentId })));
 
   const hasParseErrors = fmDiagnostics.some(
     (d) => d.severity === "error" || d.severity === "critical"
@@ -59,16 +61,6 @@ export function loadMarkdownKnowledge(input: RawKnowledgeInput): {
   const objectContent: Record<string, unknown> = { ...data, body };
 
   // Place metadata fields into the nested metadata object
-  const metadataKeys = new Set([
-    "entities",
-    "topics",
-    "domains",
-    "audiences",
-    "collections",
-    "citations",
-    "trustLevel",
-    "freshness",
-  ]);
   // Only a mapping can be merged; a scalar `metadata:` value is ignored rather than
   // being spread character by character.
   const metadataObj: Record<string, unknown> = {
@@ -76,7 +68,7 @@ export function loadMarkdownKnowledge(input: RawKnowledgeInput): {
   };
 
   for (const key of Object.keys(data)) {
-    if (metadataKeys.has(key)) {
+    if (FRONTMATTER_METADATA_FIELDS.has(key)) {
       metadataObj[key] = data[key];
     }
   }
@@ -86,10 +78,7 @@ export function loadMarkdownKnowledge(input: RawKnowledgeInput): {
   }
 
   // Delegate loading to the standard object loader
-  const loadResult = loadKnowledgeObject({
-    ...input,
-    content: objectContent,
-  });
+  const loadResult = loadKnowledgeObject({ ...input, content: objectContent });
 
   diagnostics.push(...loadResult.diagnostics);
 

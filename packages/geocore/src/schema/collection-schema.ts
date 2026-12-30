@@ -1,10 +1,12 @@
 import { KnowledgeCollection } from "../types/collection.js";
 import { KnowledgeObject } from "../types/knowledge-object.js";
 import { JsonLdObject } from "../types/json-ld.js";
+import { isPublicKnowledgeObject } from "../metadata/object-visibility.js";
 import { omitUndefined } from "./schema-utils.js";
 
 /**
- * Creates a Schema.org CollectionPage JSON-LD object.
+ * Creates a Schema.org CollectionPage JSON-LD object. Items whose object is known and not
+ * public are left out.
  */
 export function createCollectionSchema(input: {
   collection: KnowledgeCollection;
@@ -12,8 +14,11 @@ export function createCollectionSchema(input: {
 }): JsonLdObject {
   const { collection, objects = [] } = input;
 
-  const itemListElement = collection.items.map((item, index) => {
-    const matchedObj = objects.find((o) => o.id === item.objectId);
+  const items = collection.items
+    .map((item) => ({ item, matchedObj: objects.find((o) => o.id === item.objectId) }))
+    .filter(({ matchedObj }) => !matchedObj || isPublicKnowledgeObject(matchedObj));
+
+  const itemListElement = items.map(({ item, matchedObj }, index) => {
     const name = item.label || matchedObj?.title || `Item ${item.objectId}`;
     const description = item.description || matchedObj?.summary || undefined;
     const url = matchedObj?.slug ? `/ko/${matchedObj.slug}` : undefined;

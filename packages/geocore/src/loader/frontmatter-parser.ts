@@ -1,5 +1,6 @@
 import type { LoaderDiagnostic } from "../types/loader-diagnostic.js";
-import { createLoaderDiagnostic, asStringArray } from "./loader-utils.js";
+import { createLoaderDiagnostic } from "./loader-utils.js";
+import { parseYamlSubset } from "./yaml-subset.js";
 import {
   GC_LOADER_FRONTMATTER_MISSING,
   GC_LOADER_FRONTMATTER_EMPTY,
@@ -8,7 +9,9 @@ import {
 } from "../validation/validation-codes.js";
 
 /**
- * Parses simple frontmatter at the beginning of a markdown string.
+ * Parses the frontmatter at the beginning of a markdown string: `field: value` lines,
+ * quoted values, block and one-line lists, nested maps and comments. Values are strings,
+ * or lists and maps of strings. Other YAML constructs give an error diagnostic.
  */
 export function parseSimpleFrontmatter(markdown: string): {
   data: Record<string, unknown>;
@@ -16,8 +19,6 @@ export function parseSimpleFrontmatter(markdown: string): {
   diagnostics: LoaderDiagnostic[];
 } {
   const diagnostics: LoaderDiagnostic[] = [];
-  const data: Record<string, unknown> = {};
-
   if (!markdown || typeof markdown !== "string") {
     diagnostics.push(
       createLoaderDiagnostic({
@@ -26,7 +27,7 @@ export function parseSimpleFrontmatter(markdown: string): {
         message: "Markdown content is empty or not a string.",
       })
     );
-    return { data, body: "", diagnostics };
+    return { data: {}, body: "", diagnostics };
   }
 
   const trimmed = markdown.trimStart();
@@ -38,7 +39,7 @@ export function parseSimpleFrontmatter(markdown: string): {
         message: "Frontmatter block is missing (must start with '---').",
       })
     );
-    return { data, body: markdown, diagnostics };
+    return { data: {}, body: markdown, diagnostics };
   }
 
   const lines = trimmed.split(/\r?\n/);
@@ -58,66 +59,18 @@ export function parseSimpleFrontmatter(markdown: string): {
         message: "Frontmatter block is not closed (missing closing '---').",
       })
     );
-    return { data, body: markdown, diagnostics };
+    return { data: {}, body: markdown, diagnostics };
   }
 
   const frontmatterLines = lines.slice(1, closingIndex);
   const bodyLines = lines.slice(closingIndex + 1);
 
-  let hasProperties = false;
-  for (let i = 0; i < frontmatterLines.length; i++) {
-    const line = frontmatterLines[i];
-    const trimmedLine = line.trim();
-    if (trimmedLine === "" || trimmedLine.startsWith("#")) {
-      continue;
-    }
+  // Line numbers in diagnostics are those of the file, whose blank first lines were trimmed.
+  const openingLine = markdown.slice(0, markdown.length - trimmed.length).split("\n").length;
+  const { data, diagnostics: yamlDiagnostics, isEmpty } = parseYamlSubset(frontmatterLines, openingLine + 1);
+  diagnostics.push(...yamlDiagnostics);
 
-    const colonIdx = line.indexOf(":");
-    if (colonIdx === -1) {
-      diagnostics.push(
-        createLoaderDiagnostic({
-          severity: "error",
-          code: GC_LOADER_FRONTMATTER_MALFORMED,
-          message: `Malformed frontmatter line: "${trimmedLine}". Missing colon separator.`,
-        })
-      );
-      continue;
-    }
-
-    hasProperties = true;
-    const key = line.slice(0, colonIdx).trim();
-    const val = line.slice(colonIdx + 1).trim();
-
-    if (!key) {
-      diagnostics.push(
-        createLoaderDiagnostic({
-          severity: "error",
-          code: GC_LOADER_FRONTMATTER_MALFORMED,
-          message: `Malformed frontmatter line: empty key in "${trimmedLine}".`,
-        })
-      );
-      continue;
-    }
-
-    const KNOWN_ARRAYS = new Set([
-      "entities",
-      "collections",
-      "citations",
-      "topics",
-      "domains",
-      "audiences",
-      "tags",
-      "keywords",
-    ]);
-
-    if (KNOWN_ARRAYS.has(key)) {
-      data[key] = asStringArray(val);
-    } else {
-      data[key] = val;
-    }
-  }
-
-  if (!hasProperties) {
+  if (isEmpty) {
     diagnostics.push(
       createLoaderDiagnostic({
         severity: "warning",

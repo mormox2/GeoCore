@@ -4,7 +4,8 @@ export type CliErrorCode =
   | "CONFIG_ERROR"
   | "COMMAND_ERROR"
   | "FILESYSTEM_ERROR"
-  | "VALIDATION_FAILED";
+  | "VALIDATION_FAILED"
+  | "SERVER_ERROR";
 
 export class CliError extends Error {
   public code: CliErrorCode;
@@ -18,6 +19,9 @@ export class CliError extends Error {
     switch (code) {
       case "VALIDATION_FAILED":
         this.exitCode = EXIT_CODES.VALIDATION_FAILED;
+        break;
+      case "SERVER_ERROR":
+        this.exitCode = EXIT_CODES.SERVER_ERROR;
         break;
       case "COMMAND_ERROR":
         this.exitCode = EXIT_CODES.COMMAND_ERROR;

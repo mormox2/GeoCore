@@ -34,6 +34,9 @@ export function createGeoCoreServer(options: GeoCoreServerOptions): GeoCoreServe
   const embeddingProvider = options.embeddingProvider ?? new DeterministicEmbeddingProvider(64);
 
   const server = http.createServer(async (req: IncomingMessage, res: ServerResponse) => {
+    // Applies to every response, including preflights and errors.
+    res.setHeader("X-Content-Type-Options", "nosniff");
+
     // 1. Handle CORS
     const isOptions = handleCors(req, res, cors);
     if (isOptions) {

@@ -71,6 +71,17 @@ describe("JSON-LD Generator Orchestrator Tests", () => {
       object: baseKO,
       metadata,
       sources: [privateSource],
+      citations: [
+        {
+          id: "cit_private",
+          sourceId: "src_private",
+          targetId: baseKO.id,
+          purpose: "supports",
+          status: "active",
+          createdAt: "2026-06-25T10:00:00Z",
+          updatedAt: "2026-06-25T10:00:00Z",
+        },
+      ],
     });
 
     const errorDiagnostics = output.diagnostics.filter(
@@ -95,7 +106,7 @@ describe("JSON-LD Generator Orchestrator Tests", () => {
     const output = generateJsonLd({
       object: baseKO,
       metadata,
-      media: [privateMedia],
+      media: [{ ...privateMedia, relatedObjectIds: [baseKO.id] }],
     });
 
     const errorDiagnostics = output.diagnostics.filter(

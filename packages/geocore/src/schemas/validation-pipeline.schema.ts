@@ -4,7 +4,7 @@ import { validationPipelineModeSchema } from "./validation-report.schema.js";
 
 export const validationPipelineConfigSchema = z.object({
   mode: validationPipelineModeSchema.optional(),
-  stages: z.record(validationPipelineStageIdSchema, z.boolean()).optional(),
+  stages: z.partialRecord(validationPipelineStageIdSchema, z.boolean()).optional(),
   requiredStages: z.array(validationPipelineStageIdSchema).optional(),
   failFast: z.boolean().optional(),
   language: z.string().optional(),

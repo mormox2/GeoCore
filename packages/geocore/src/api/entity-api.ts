@@ -7,6 +7,7 @@ import {
   createNotFoundResponse,
   createForbiddenResponse,
 } from "./api-response.js";
+import { createExposurePolicy } from "../metadata/exposure-policy.js";
 
 /**
  * Returns a single Entity by ID, respecting visibility rules.
@@ -22,15 +23,14 @@ export function getEntity(
     return createNotFoundResponse(request.id, visibility);
   }
 
-  if (visibility === "public") {
-    if (entity.status !== "published") {
-      return createForbiddenResponse(
-        `Entity '${request.id}' is not published and not publicly available.`
-      );
-    }
+  const policy = createExposurePolicy(dataset, visibility);
+  if (!policy.isEntityVisible(entity)) {
+    return createForbiddenResponse(
+      `Entity '${request.id}' is not published and not publicly available.`
+    );
   }
 
-  return createApiResponse(entity, { visibility });
+  return createApiResponse(policy.exposeEntity(entity), { visibility });
 }
 
 /**
@@ -42,11 +42,9 @@ export function listEntities(
 ): ApiListResponse<KnowledgeEntity> {
   const visibility = request.visibility ?? "public";
 
-  let entities = dataset.entities;
+  const policy = createExposurePolicy(dataset, visibility);
 
-  if (visibility === "public") {
-    entities = entities.filter((e) => e.status === "published");
-  }
+  let entities = dataset.entities.filter(policy.isEntityVisible);
 
   if (request.language) {
     entities = entities.filter((e) => e.language === request.language);
@@ -65,5 +63,5 @@ export function listEntities(
     entities = entities.slice(0, request.limit);
   }
 
-  return createApiListResponse(entities, { visibility, total });
+  return createApiListResponse(entities.map(policy.exposeEntity), { visibility, total });
 }

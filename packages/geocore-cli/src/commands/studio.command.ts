@@ -3,6 +3,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { CliError } from "../utils/cli-error.js";
+import { toListenError } from "../utils/listen-error.js";
 
 const MIME_TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -93,7 +94,7 @@ export type StudioCommandOptions = {
 };
 
 export async function studioCommand(options: StudioCommandOptions = {}): Promise<void> {
-  const port = options.port ?? 4200;
+  const requestedPort = options.port ?? 4200;
   const host = options.host ?? "127.0.0.1";
 
   const targetDir = resolveStudioDir();
@@ -108,11 +109,18 @@ export async function studioCommand(options: StudioCommandOptions = {}): Promise
     void serveStaticFile(targetDir, req.url || "/", res);
   });
 
-  await new Promise<void>((resolve) => {
-    server.listen(port, host, () => {
+  await new Promise<void>((resolve, reject) => {
+    const onError = (err: Error) => reject(toListenError(err, { port: requestedPort, host }));
+    server.once("error", onError);
+    server.listen(requestedPort, host, () => {
+      server.off("error", onError);
       resolve();
     });
   });
+
+  // With --port 0 the system picks a free port.
+  const address = server.address();
+  const port = typeof address === "object" && address ? address.port : requestedPort;
 
   const url = `http://${host}:${port}`;
 

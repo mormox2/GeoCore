@@ -48,7 +48,7 @@ graph TD
 
 1. **Knowledge Object (`KnowledgeObject`)**:
    - Fundamental atomic unit of domain knowledge.
-   - Contains Markdown body, YAML frontmatter, slug, language, status (`draft`, `review`, `published`, `deprecated`), and visibility (`public`, `internal`, `private`).
+   - Contains Markdown body, YAML frontmatter, slug, language, status (`draft`, `review`, `published`, `archived`), and visibility (`public`, `internal`, `private`).
 2. **Entity (`Entity`)**:
    - Domain concept (e.g. *Gingivite*, *Détartrage*, *Infection respiratoire aviaire*).
    - Classified by type (`concept`, `medical_condition`, `procedure`, `disease`, `treatment`).
@@ -98,7 +98,7 @@ sequenceDiagram
 
     Author->>CLI: geocore vectorize --config ./geocore.config.json
     CLI->>Vector: Chunk Markdown & Embed Vectors
-    Vector-->>CLI: In-Memory / SQLite Vector Index Ready
+    Vector-->>CLI: Chunk & vector statistics (the index is not saved)
 
     Author->>Next: Build & Deploy
     Next->>Engine: generateNextMetadata() & renderJsonLdTag()

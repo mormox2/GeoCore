@@ -8,6 +8,7 @@ import {
   createIsoTimestamp,
   normalizeLoadedStatus,
 } from "./loader-utils.js";
+import { checkFieldNames } from "./field-names.js";
 import { validateKnowledgeObject } from "../validation/validate-knowledge-object.js";
 import * as codes from "../validation/validation-codes.js";
 
@@ -48,6 +49,8 @@ export function loadKnowledgeObject(input: RawKnowledgeInput): {
   }
 
   const inputId = (content.id as string) || input.id;
+
+  diagnostics.push(...checkFieldNames(content, input, inputId));
 
   // Check required fields and emit loader-specific diagnostics
   if (!content.id) {

@@ -6,7 +6,7 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square)](https://opensource.org/licenses/MIT)
 [![TypeScript Strict](https://img.shields.io/badge/TypeScript-Strict_100%25-3178c6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
-[![Tests Passing](https://img.shields.io/badge/Tests-877%20Passed-brightgreen?style=flat-square&logo=vitest&logoColor=white)](https://vitest.dev/)
+[![Tests Passing](https://img.shields.io/badge/Tests-1377%20Passed-brightgreen?style=flat-square&logo=vitest&logoColor=white)](https://vitest.dev/)
 [![Node.js Version](https://img.shields.io/badge/Node.js-%3E%3D20-339933?style=flat-square&logo=node.js&logoColor=white)](https://nodejs.org/)
 [![Search](https://img.shields.io/badge/Search-Hybrid_RRF_(BM25_%2B_Dense)-orange?style=flat-square)](https://github.com/mormox2/GeoCore)
 [![AI Engine](https://img.shields.io/badge/AI_Ready-llms.txt_%2B_Schema.org-purple?style=flat-square)](https://llmstxt.org)
@@ -108,7 +108,9 @@ evaluation.hallucinationRisk; // "low" | "medium" | "high"
 const { answer } = buildExtractiveAnswer("Le détartrage abîme-t-il l'émail ?", context);
 ```
 
-The check is lexical: it detects claims whose words are absent from the evidence, not subtle contradictions using the same words, so keep a human review for high-stakes content.
+`answer` is empty when the object does not contain every meaningful word of the question. Numbers must match the evidence with their unit and comparison sign (`> 5 mm`, `500 mg/j`).
+
+The check is lexical: it detects claims whose words are absent from the evidence, not a negation or a contradiction using the same words, so keep a human review for high-stakes content.
 
 ### 2. ⚡ Pure TypeScript Hybrid Search (Reciprocal Rank Fusion)
 Eliminates search misses by fusing keyword exact-matches (BM25) and dense semantic vectors (64D local or 1536D OpenAI):
@@ -198,16 +200,16 @@ Every Knowledge Object is checked against 10 strict validation gates before rele
 ## 🧪 Benchmark & Test Suite Status
 
 ```txt
-✓ @mormo_mossaab/geocore          (91 test files, 673 tests)
-✓ @mormo_mossaab/geocore-ai       (1 test file, 13 tests)
-✓ @mormo_mossaab/geocore-cli      (12 test files, 38 tests)
-✓ @mormo_mossaab/geocore-db       (3 test files, 12 tests)
-✓ @mormo_mossaab/geocore-next     (3 test files, 22 tests)
-✓ @mormo_mossaab/geocore-server   (1 test file, 26 tests)
-✓ @mormo_mossaab/geocore-vector   (1 test file, 12 tests)
-✓ examples + site + studio        (5 test files, 81 tests)
+✓ @mormo_mossaab/geocore          (97 test files, 868 tests)
+✓ @mormo_mossaab/geocore-ai       (3 test files, 52 tests)
+✓ @mormo_mossaab/geocore-cli      (19 test files, 131 tests)
+✓ @mormo_mossaab/geocore-db       (6 test files, 65 tests)
+✓ @mormo_mossaab/geocore-next     (3 test files, 40 tests)
+✓ @mormo_mossaab/geocore-server   (2 test files, 93 tests)
+✓ @mormo_mossaab/geocore-vector   (2 test files, 40 tests)
+✓ examples + site + studio        (5 test files, 88 tests)
 ─────────────────────────────────────────────────────────────
-Total: 117 test files, 877 tests (October 2026)
+Total: 137 test files, 1,377 tests (December 2026)
 ```
 
 ---

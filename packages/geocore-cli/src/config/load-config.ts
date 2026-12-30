@@ -39,6 +39,15 @@ export function loadConfig(
     }
   }
 
+  // JSON is untyped: a typo such as "Public" must not be taken for a valid mode.
+  const fileMode: unknown = fileConfig.validation?.mode;
+  if (fileMode !== undefined && fileMode !== "public" && fileMode !== "internal") {
+    throw new CliError(
+      "CONFIG_ERROR",
+      `Invalid validation.mode in ${configPath ?? "geocore.config.json"}: ${JSON.stringify(fileMode)}. Expected "public" or "internal".`
+    );
+  }
+
   const siteName = fileConfig.siteName || DEFAULT_CONFIG.siteName;
 
   const merged: GeoCoreCliConfig = {

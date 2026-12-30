@@ -7,6 +7,7 @@ import {
   createNotFoundResponse,
   createForbiddenResponse,
 } from "./api-response.js";
+import { createExposurePolicy } from "../metadata/exposure-policy.js";
 
 /**
  * Returns a single Media Asset by ID, respecting visibility rules.
@@ -22,21 +23,16 @@ export function getMedia(
     return createNotFoundResponse(request.id, visibility);
   }
 
-  if (visibility === "public") {
-    if (media.status !== "active" || media.visibility !== "public") {
-      return createForbiddenResponse(
-        `Media asset '${request.id}' is not publicly available.`
-      );
-    }
-  } else if (visibility === "internal") {
-    if (media.visibility === "private" || media.visibility === "hidden") {
-      return createForbiddenResponse(
-        `Media asset '${request.id}' is private and not accessible.`
-      );
-    }
+  const policy = createExposurePolicy(dataset, visibility);
+  if (!policy.isMediaVisible(media)) {
+    return createForbiddenResponse(
+      visibility === "public"
+        ? `Media asset '${request.id}' is not publicly available.`
+        : `Media asset '${request.id}' is private and not accessible.`
+    );
   }
 
-  return createApiResponse(media, { visibility });
+  return createApiResponse(policy.exposeMedia(media), { visibility });
 }
 
 /**
@@ -48,13 +44,9 @@ export function listMedia(
 ): ApiListResponse<MediaAsset> {
   const visibility = request.visibility ?? "public";
 
-  let media = dataset.media ?? [];
+  const policy = createExposurePolicy(dataset, visibility);
 
-  if (visibility === "public") {
-    media = media.filter((m) => m.status === "active" && m.visibility === "public");
-  } else if (visibility === "internal") {
-    media = media.filter((m) => m.visibility !== "private" && m.visibility !== "hidden");
-  }
+  let media = (dataset.media ?? []).filter(policy.isMediaVisible);
 
   if (request.language) {
     media = media.filter((m) => m.language === request.language);
@@ -73,5 +65,5 @@ export function listMedia(
     media = media.slice(0, request.limit);
   }
 
-  return createApiListResponse(media, { visibility, total });
+  return createApiListResponse(media.map(policy.exposeMedia), { visibility, total });
 }

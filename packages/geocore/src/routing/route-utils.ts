@@ -1,5 +1,5 @@
 import type { KnowledgeObject } from "../types/knowledge-object.js";
-import type { KnowledgeStatus } from "../types/metadata.js";
+import { isPublicKnowledgeObject } from "../metadata/object-visibility.js";
 
 /**
  * Deterministic route ID: route_{sourceType}_{sourceId}.
@@ -106,17 +106,13 @@ export function joinSiteUrlAndPath(siteUrl: string, path: string): string {
   return base + tail;
 }
 
-const PUBLIC_STATUSES: ReadonlySet<KnowledgeStatus> = new Set<KnowledgeStatus>(["published"]);
-
 /**
  * A knowledge object is a public route candidate when:
  * - its status is published; and
  * - it has no visibility override that marks it non-public.
  */
 export function isPublicRouteObject(object: KnowledgeObject): boolean {
-  if (!object) return false;
-  if (!PUBLIC_STATUSES.has(object.status)) return false;
-  return true;
+  return Boolean(object) && isPublicKnowledgeObject(object);
 }
 
 /**

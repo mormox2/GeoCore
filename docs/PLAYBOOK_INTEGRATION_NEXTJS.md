@@ -28,33 +28,40 @@ import {
   renderCitationBadgeHtml,
   renderMediaFigureHtml,
 } from "@mormo_mossaab/geocore-next";
-import { getKnowledgeObject, resolveMetadata } from "@mormo_mossaab/geocore";
+import { generateJsonLd, getAiContext, isPublicKnowledgeObject } from "@mormo_mossaab/geocore";
 import { dataset } from "@/data/dataset";
 
 type Props = {
   params: { lang: string; slug: string };
 };
 
+// Drafts and restricted objects are not found, exactly like unknown slugs.
+function findPublicObject({ lang, slug }: Props["params"]) {
+  return dataset.objects.find((o) => o.slug === slug && o.language === lang && isPublicKnowledgeObject(o));
+}
+
 // 1. Generate Authoritative SEO Metadata
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
-  const object = dataset.objects.find(
-    (o) => o.slug === params.slug && o.language === params.lang && o.status === "published"
-  );
+  const object = findPublicObject(params);
   if (!object) return {};
 
-  const metadata = resolveMetadata({ object, entities: dataset.entities, collections: dataset.collections });
-  return generateNextMetadata({ object, metadata, siteName: "RTimi Dental", baseUrl: "https://rtimidental.tn" });
+  return generateNextMetadata(object, dataset, {
+    siteName: "RTimi Dental",
+    fallbackSiteUrl: "https://rtimidental.tn",
+  });
 }
 
 // 2. Render Page with Schema.org & Verified Citations
 export default function KnowledgePage({ params }: Props) {
-  const object = dataset.objects.find(
-    (o) => o.slug === params.slug && o.language === params.lang && o.status === "published"
-  );
+  const object = findPublicObject(params);
   if (!object) notFound();
 
-  const metadata = resolveMetadata({ object, entities: dataset.entities, collections: dataset.collections });
-  const jsonLdScript = renderJsonLdTag({ object, metadata, siteUrl: "https://rtimidental.tn" });
+  // The public context only holds active citations and the sources visitors may see.
+  const context = getAiContext(dataset, { objectId: object.id, visibility: "public" }).data;
+  if (!context) notFound();
+
+  const { citations, sources, metadata } = context;
+  const jsonLdScript = renderJsonLdTag(generateJsonLd({ object, metadata, citations, sources }));
 
   return (
     <article className="knowledge-article">
@@ -67,11 +74,11 @@ export default function KnowledgePage({ params }: Props) {
       <div className="content" dangerouslySetInnerHTML={{ __html: object.body }} />
 
       {/* Citations Section */}
-      {dataset.citations.length > 0 && (
+      {citations.length > 0 && (
         <section className="citations">
           <h3>Références & Preuves Scientifiques</h3>
-          {dataset.citations.map((c) => {
-            const source = dataset.sources.find((s) => s.id === c.sourceId);
+          {citations.map((c) => {
+            const source = sources.find((s) => s.id === c.sourceId);
             return (
               <div key={c.id} dangerouslySetInnerHTML={{ __html: renderCitationBadgeHtml(c, source) }} />
             );
@@ -101,20 +108,20 @@ export async function GET(req: Request, { params }: { params: { route: string[] 
   const path = params.route.join("/");
 
   if (path === "llms.txt") {
-    return handleLlmsTxt(req, dataset, { siteUrl: "https://rtimidental.tn" });
+    return handleLlmsTxt(dataset, { siteUrl: "https://rtimidental.tn" });
   }
   if (path === "llms-full.txt") {
-    return handleLlmsFullTxt(req, dataset, { siteUrl: "https://rtimidental.tn" });
+    return handleLlmsFullTxt(dataset, { siteUrl: "https://rtimidental.tn" });
   }
   if (path === "sitemap.xml") {
-    return handleSitemapXml(req, dataset, { siteUrl: "https://rtimidental.tn" });
+    return handleSitemapXml(dataset, { siteUrl: "https://rtimidental.tn" });
   }
   if (path === "search") {
-    return handleSearchApi(req, dataset);
+    return handleSearchApi(dataset, new URL(req.url).searchParams.get("q"));
   }
   if (path.startsWith("context/")) {
     const objectId = path.replace("context/", "");
-    return handleContextApi(req, dataset, objectId);
+    return handleContextApi(dataset, objectId);
   }
 
   return new Response(JSON.stringify({ error: "Route not found" }), { status: 404 });
@@ -123,50 +130,30 @@ export async function GET(req: Request, { params }: { params: { route: string[] 
 
 ---
 
-## 4. Conversational RAG Chat Handler (`src/app/api/chat/route.ts`)
+## 4. Grounded Chat Handler (`src/app/api/chat/route.ts`)
+
+`findGroundedAnswer` runs the hybrid search, extracts sentences of the best public object and returns
+them only when they pass the grounding check. It returns `null` instead of guessing.
 
 ```ts
-import { getAiContext } from "@mormo_mossaab/geocore";
-import { buildPromptContext, verifyAnswerGrounding } from "@mormo_mossaab/geocore-ai";
-import { searchHybrid, vectorizeDataset, MemoryVectorStore, DeterministicEmbeddingProvider } from "@mormo_mossaab/geocore-vector";
+import { findGroundedAnswer, MemoryVectorStore, DeterministicEmbeddingProvider } from "@mormo_mossaab/geocore-vector";
 import { dataset } from "@/data/dataset";
 
 const store = new MemoryVectorStore();
 const provider = new DeterministicEmbeddingProvider(64);
-let initialized = false;
 
 export async function POST(req: Request) {
-  if (!initialized) {
-    await vectorizeDataset(dataset, store, provider);
-    initialized = true;
-  }
-
   const { message } = await req.json();
-
-  // 1. Hybrid Search
-  const searchResults = await searchHybrid(message, dataset, store, provider, { limit: 1 });
-  const targetId = searchResults.results[0]?.objectId || "ko_default";
-
-  // 2. Fetch AI Context Package
-  const contextRes = getAiContext(dataset, { objectId: targetId, visibility: "public" });
-  const aiPackage = contextRes.data!;
-
-  // 3. Assemble Prompt & Generate Answer
-  const prompt = buildPromptContext(aiPackage);
-  const generatedAnswer = `Clinical response based on ${aiPackage.object.title}...`;
-
-  // 4. Validate Grounding & Guardrails
-  const grounding = verifyAnswerGrounding(generatedAnswer, aiPackage);
-  if (!grounding.isGrounded) {
-    // Never return claims that the certified context does not support.
-    return Response.json({ status: "no-answer", unsupportedClaims: grounding.unsupportedClaims }, { status: 422 });
+  if (typeof message !== "string" || !message.trim() || message.length > 500) {
+    return Response.json({ status: "error", error: "message must contain 1 to 500 characters." }, { status: 400 });
   }
 
-  return Response.json({
-    answer: generatedAnswer,
-    groundingScore: grounding.score,
-    hallucinationRisk: grounding.hallucinationRisk,
-    sources: aiPackage.sources,
-  });
+  const answer = await findGroundedAnswer(dataset, message, { store, provider });
+  if (!answer) return Response.json({ status: "no-answer", data: null });
+  return Response.json({ status: "ok", data: answer }); // answer, grounding, sources…
 }
 ```
+
+If you add an LLM, pass its text through `verifyAnswerGrounding(text, context)` and do not display it
+unless `isGrounded` is `true`. The check is lexical and does not detect a negation: keep a human
+review for clinical content.

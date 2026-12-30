@@ -62,12 +62,17 @@ export async function searchHybrid(
 
   // 2. Execute Vector Semantic Search
   const queryVector = await provider.embedText(query);
-  const vectorHits = (
-    await store.search(queryVector, {
-      limit: limit * 2,
-      minScore: options.minVectorScore ?? 0.1,
-    })
-  ).filter((hit) => !options.language || hit.document.metadata?.language === options.language);
+  const objMap = new Map(dataset.objects.map((o) => [o.id, o]));
+  const vectorHits = await findBestChunks(store, queryVector, {
+    count: limit * 2,
+    minScore: options.minVectorScore ?? 0.1,
+    language: options.language,
+    // A shared or stale store must never surface non-public objects.
+    accepts: (objectId) => {
+      const obj = objMap.get(objectId);
+      return obj !== undefined && isPublicKnowledgeObject(obj);
+    },
+  });
 
   // 3. Compute Reciprocal Rank Fusion (RRF) Scores
   const itemMap = new Map<
@@ -85,9 +90,6 @@ export async function searchHybrid(
       rrfScore: number;
     }
   >();
-
-  // Helper to resolve object details from dataset
-  const objMap = new Map(dataset.objects.map((o) => [o.id, o]));
 
   // Lexical ranks
   for (let i = 0; i < lexicalItems.length; i++) {
@@ -115,13 +117,9 @@ export async function searchHybrid(
     }
   }
 
-  // Vector ranks (a shared or stale store must never surface non-public objects)
-  const publicVectorHits = vectorHits.filter((hit) => {
-    const obj = objMap.get(hit.document.objectId);
-    return obj !== undefined && isPublicKnowledgeObject(obj);
-  });
-  for (let i = 0; i < publicVectorHits.length; i++) {
-    const hit = publicVectorHits[i];
+  // Vector ranks: one per object, that of its best chunk
+  for (let i = 0; i < vectorHits.length; i++) {
+    const hit = vectorHits[i];
     const rank = i + 1;
     const rrfContribution = wVec / (k + rank);
     const objectId = hit.document.objectId;
@@ -181,4 +179,35 @@ export async function searchHybrid(
     results,
     tookMs: Date.now() - startTime,
   };
+}
+
+/**
+ * Returns the best matching chunk of each object, best objects first. The store ranks chunks, so
+ * the search is widened until enough distinct, eligible objects are found or the store has no more.
+ */
+async function findBestChunks(
+  store: VectorStore,
+  queryVector: number[],
+  options: { count: number; minScore: number; language?: string; accepts: (objectId: string) => boolean }
+): Promise<VectorSearchResult[]> {
+  const { count, minScore, language, accepts } = options;
+  for (let limit = count; ; limit *= 4) {
+    const hits = await store.search(queryVector, {
+      limit,
+      minScore,
+      ...(language ? { filter: { language } } : {}),
+    });
+    const best = new Map<string, VectorSearchResult>();
+    for (const hit of hits) {
+      const { objectId, metadata } = hit.document;
+      // Checked again here because a store may ignore `filter`.
+      if (language && metadata?.language !== language) continue;
+      if (!accepts(objectId)) continue;
+      const known = best.get(objectId);
+      if (!known || hit.score > known.score) best.set(objectId, hit);
+    }
+    if (best.size >= count || hits.length < limit) {
+      return [...best.values()].sort((a, b) => b.score - a.score).slice(0, count);
+    }
+  }
 }

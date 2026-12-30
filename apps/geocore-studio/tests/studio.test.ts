@@ -1,11 +1,17 @@
 import { describe, it, expect } from "vitest";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { verifyAnswerGrounding, contentTokens as aiContentTokens } from "@mormo_mossaab/geocore-ai";
+import {
+  buildExtractiveAnswer,
+  verifyAnswerGrounding,
+  contentTokens as aiContentTokens,
+  significantTerms as aiSignificantTerms,
+} from "@mormo_mossaab/geocore-ai";
 import { DeterministicEmbeddingProvider } from "@mormo_mossaab/geocore-vector";
 import { apiDatasetFixture, getAiContext } from "@mormo_mossaab/geocore";
 import {
   contentTokens,
+  significantTerms,
   verifyGrounding,
   embedText,
   hybridSearch,
@@ -60,11 +66,15 @@ describe("GeoCore Visual Studio Web Application", () => {
       "Le détartrage n'abîme pas les dents lorsqu'il est réalisé par un dentiste.",
       "Professional dental scaling does not damage healthy enamel.",
       "Comment gérer les créances clients et les plateaux d'œufs ?",
+      "Contre-indications : anti-inflammatoires, vitamine B12, 16 ans, l'os fait-il mal ?",
+      "يجب تناول الأسبرين كل يوم. ٥٠٠ مغ",
+      "Принимайте аспирин. 毎日アスピリン。",
     ];
 
     it("tokenises exactly like geocore-ai", () => {
       for (const text of samples) {
         expect(contentTokens(text)).toEqual(aiContentTokens(text));
+        expect(significantTerms(text)).toEqual(aiSignificantTerms(text));
       }
     });
 
@@ -76,8 +86,19 @@ describe("GeoCore Visual Studio Web Application", () => {
       }
     });
 
-    it("scores grounding exactly like verifyAnswerGrounding", () => {
-      const ctx = getAiContext(apiDatasetFixture, { objectId: "ko_detartrage_abime_dents" }).data!;
+    const fixture = getAiContext(apiDatasetFixture, { objectId: "ko_detartrage_abime_dents" }).data!;
+    const clinical = {
+      ...fixture,
+      object: {
+        ...fixture.object,
+        body: "# Indications\n\nLe détartrage est conseillé, 2 * 3 séances.\n\n## Contre-indications\n\n- Patient sous **anticoagulant**\n- Poche > 5 mm\n\n| Dose | Durée |\n| --- | --- |\n| 500 mg/j | 7 jours |",
+      },
+    };
+
+    it.each([
+      ["the fixture", fixture],
+      ["a clinical Markdown body", clinical],
+    ])("scores grounding exactly like verifyAnswerGrounding on %s", (_, ctx) => {
       const evidence = {
         texts: [
           ctx.object.title,
@@ -93,6 +114,11 @@ describe("GeoCore Visual Studio Web Application", () => {
         ctx.object.body,
         ctx.object.body + " Le détartrage guérit définitivement le cancer.",
         "Les fusées de la NASA utilisent de l'hydrogène liquide.",
+        "Le détartrage est conseillé. 500 mg/j.",
+        "Le détartrage est conseillé. 500 mg/kg.",
+        "Le détartrage est conseillé. يجب تناول الأسبرين كل يوم.",
+        "Donc. Le détartrage est conseillé [1].\n\n1. Poche > 5 mm\n2. Poche < 5 mm\n> 5 mm",
+        "Contre-indications : Patient sous anticoagulant ; Poche > 5 mm […] VIH.",
       ]) {
         const expected = verifyAnswerGrounding(answer, ctx);
         const actual = verifyGrounding(answer, evidence);
@@ -101,6 +127,41 @@ describe("GeoCore Visual Studio Web Application", () => {
         expect(actual.unsupportedClaims).toEqual(expected.unsupportedClaims);
       }
     });
+  });
+
+  it("applies the coverage rule of buildExtractiveAnswer", () => {
+    const ctx = getAiContext(apiDatasetFixture, { objectId: "ko_detartrage_abime_dents" }).data!;
+    const { id, title, summary } = ctx.object;
+    const bare = { ...ctx, object: { ...ctx.object, body: "" }, entities: [] };
+    for (const [question, covered] of [
+      ["Le détartrage abîme-t-il les dents ?", true],
+      ["C'est quoi un détartrage ?", true],
+      ["Quel est le prix d'un détartrage ?", false],
+      ["Puis-je prendre de l'aspirine avant un détartrage ?", false],
+      ["Le détartrage fait-il mal ?", false],
+    ] as const) {
+      const [top] = hybridSearch(question, [{ id, title, summary }]);
+      expect(top.coversQuestion).toBe(covered);
+      const { matchedQueryTerms, unmatchedQueryTerms } = buildExtractiveAnswer(question, bare);
+      expect(top.matchedQueryTerms).toBe(matchedQueryTerms);
+      expect(unmatchedQueryTerms.length === 0).toBe(covered);
+    }
+  });
+
+  it("proposes preset questions that the demo dataset can answer", () => {
+    const html = fs.readFileSync(path.join(studioDir, "index.html"), "utf-8");
+    const app = fs.readFileSync(path.join(studioDir, "app.js"), "utf-8");
+    const presets = [...html.matchAll(/data-query="([^"]+)"/g)].map((m) => m[1]);
+    // The first dataset is the one shown when the Studio opens.
+    const objects = [...app.slice(0, app.indexOf("entities:")).matchAll(/id: "(ko_\w+)", title: "([^"]+)".*?summary: "([^"]+)"/g)].map(
+      ([, id, title, summary]) => ({ id, title, summary })
+    );
+    expect(presets.length).toBeGreaterThan(0);
+    expect(objects.length).toBeGreaterThan(0);
+    for (const question of presets) {
+      const answering = hybridSearch(question, objects).filter((r) => r.coversQuestion);
+      expect(answering.length, question).toBeGreaterThan(0);
+    }
   });
 
   describe("engine behaviour", () => {

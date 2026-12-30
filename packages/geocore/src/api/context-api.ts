@@ -8,7 +8,8 @@ import type { ApiContextRequest, ApiResponse } from "./api-types.js";
 import { createApiResponse, createNotFoundResponse, createForbiddenResponse } from "./api-response.js";
 import { resolveMetadata } from "../metadata/resolve-metadata.js";
 import { filterActiveCitations } from "../citation/citation-filter.js";
-import { buildSourceMap, isPublicSource } from "../citation/citation-utils.js";
+import { buildSourceMap } from "../citation/citation-utils.js";
+import { createExposurePolicy } from "../metadata/exposure-policy.js";
 import { isNeverExposedObject, isPublicKnowledgeObject } from "../metadata/object-visibility.js";
 
 /**
@@ -48,70 +49,43 @@ export function getAiContext(
     );
   }
 
-  const isPublic = visibility === "public";
-  const objectMap = new Map(dataset.objects.map((o) => [o.id, o]));
-  const entityMap = new Map(dataset.entities.map((e) => [e.id, e]));
-  const sourceMap = buildSourceMap(dataset.sources ?? []);
-  const mediaMap = new Map((dataset.media ?? []).map((m) => [m.id, m]));
+  const policy = createExposurePolicy(dataset, visibility);
+  const entityIdsInDataset = new Set(dataset.entities.map((e) => e.id));
 
-  const isSourceVisible = (source: KnowledgeSource): boolean =>
-    isPublic
-      ? source.status === "active" && isPublicSource(source)
-      : source.visibility !== "private";
-
-  // A node is hidden only when it is known to the dataset and not visible at this level.
-  const isNodeVisible = (id: string): boolean => {
-    const obj = objectMap.get(id);
-    if (obj && isNeverExposedObject(obj)) return false;
-    if (!isPublic) return true;
-    if (obj) return isPublicKnowledgeObject(obj);
-    const entity = entityMap.get(id);
-    if (entity) return entity.status === "published";
-    const source = sourceMap.get(id);
-    if (source) return isSourceVisible(source);
-    const media = mediaMap.get(id);
-    if (media) return media.status === "active" && media.visibility === "public";
-    return true;
-  };
-
-  // Resolve metadata
-  const resolvedMetadata = resolveMetadata({
-    object,
-    entities: dataset.entities,
-    collections: dataset.collections,
-    defaults: {},
-  });
-  const metadata: ResolvedMetadata = resolvedMetadata.entities
-    ? { ...resolvedMetadata, entities: resolvedMetadata.entities.filter(isNodeVisible) }
-    : resolvedMetadata;
+  // Resolve metadata from visible items only, so that nothing is inherited from hidden ones
+  const metadata = policy.exposeMetadata(
+    resolveMetadata({
+      object,
+      entities: dataset.entities.filter(policy.isEntityVisible),
+      collections: dataset.collections.filter(policy.isCollectionVisible),
+      defaults: {},
+    })
+  );
 
   // Collect related relationships whose other endpoint is visible
-  const relationships = dataset.relationships.filter((r) => {
-    if (r.sourceId === object.id) return isNodeVisible(r.targetId);
-    if (r.targetId === object.id) return isNodeVisible(r.sourceId);
-    return false;
-  });
+  const relationships = dataset.relationships.filter(
+    (r) => (r.sourceId === object.id || r.targetId === object.id) && policy.isRelationshipVisible(r)
+  );
 
   // Collect related entity IDs from relationships and metadata
   const entityIds = new Set<string>([
     ...(metadata.entities ?? []),
     ...relationships
       .flatMap((r) => [r.sourceId, r.targetId])
-      .filter((id) => entityMap.has(id)),
+      .filter((id) => entityIdsInDataset.has(id)),
   ]);
 
-  const entities = dataset.entities.filter((e) => entityIds.has(e.id) && isNodeVisible(e.id));
+  const entities = dataset.entities
+    .filter((e) => entityIds.has(e.id) && policy.isEntityVisible(e))
+    .map(policy.exposeEntity);
 
   // Collect active citations for this object, dropping those backed by a non-visible source
-  const allCitations = dataset.citations ?? [];
-  const activeCitations = filterActiveCitations(allCitations);
-  const citations = activeCitations.filter((c) => {
-    if (c.targetId !== object.id) return false;
-    const source = sourceMap.get(c.sourceId);
-    return source === undefined || isSourceVisible(source);
-  });
+  const citations = filterActiveCitations(dataset.citations ?? []).filter(
+    (c) => c.targetId === object.id && policy.isCitationVisible(c)
+  );
 
   // Resolve sources for citations
+  const sourceMap = buildSourceMap(dataset.sources ?? []);
   const sources = [...new Set(citations.map((c) => c.sourceId))]
     .map((id) => sourceMap.get(id))
     .filter((s): s is KnowledgeSource => s !== undefined);
@@ -124,7 +98,7 @@ export function getAiContext(
   ];
 
   const contextPackage: AiContextPackage = {
-    object,
+    object: policy.exposeObject(object),
     metadata,
     entities,
     relationships,

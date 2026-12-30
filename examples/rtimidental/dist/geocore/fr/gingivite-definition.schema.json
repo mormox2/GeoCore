@@ -3,15 +3,12 @@
   "@type": "Article",
   "headline": "Qu’est-ce que la gingivite ?",
   "description": "Explication simple de la gingivite, de ses signes fréquents et de l’importance de la prévention.",
-  "author": {
-    "@type": "Person",
-    "name": "author_dr_mossaab_rtimi"
-  },
   "dateCreated": "2026-06-27T00:25:12Z",
   "dateModified": "2026-06-27T00:25:12Z",
   "citation": [
-    "citation_scaling_professional_review",
-    "citation_implant_professional_review",
-    "citation_gingivitis_professional_review"
+    {
+      "@type": "CreativeWork",
+      "name": "Professional review by Dr Mossaab Rtimi"
+    }
   ]
 }

@@ -7,6 +7,7 @@ import {
   createNotFoundResponse,
   createForbiddenResponse,
 } from "./api-response.js";
+import { createExposurePolicy } from "../metadata/exposure-policy.js";
 
 /**
  * Returns a single Knowledge Source by ID, respecting visibility rules.
@@ -77,7 +78,8 @@ export function listSources(
 }
 
 /**
- * Returns a single Knowledge Citation by ID.
+ * Returns a single Knowledge Citation by ID. A citation the caller may not see (inactive,
+ * or attached to a non-visible source or target) is answered like a missing one.
  */
 export function getCitation(
   dataset: KnowledgeDataset,
@@ -86,21 +88,15 @@ export function getCitation(
   const visibility = request.visibility ?? "public";
   const citation = dataset.citations?.find((c) => c.id === request.id);
 
-  if (!citation) {
+  if (!citation || !createExposurePolicy(dataset, visibility).isCitationVisible(citation)) {
     return createNotFoundResponse(request.id, visibility);
-  }
-
-  if (visibility === "public" && citation.status !== "active") {
-    return createForbiddenResponse(
-      `Citation '${request.id}' is not active and not publicly available.`
-    );
   }
 
   return createApiResponse(citation, { visibility });
 }
 
 /**
- * Returns a list of citations for a specific target or all active citations.
+ * Returns the citations the caller may see, optionally for a specific target or source.
  */
 export function listCitations(
   dataset: KnowledgeDataset,
@@ -108,11 +104,9 @@ export function listCitations(
 ): ApiListResponse<KnowledgeCitation> {
   const visibility = request.visibility ?? "public";
 
-  let citations = dataset.citations ?? [];
-
-  if (visibility === "public") {
-    citations = citations.filter((c) => c.status === "active");
-  }
+  let citations = (dataset.citations ?? []).filter(
+    createExposurePolicy(dataset, visibility).isCitationVisible
+  );
 
   if (request.targetId) {
     citations = citations.filter((c) => c.targetId === request.targetId);

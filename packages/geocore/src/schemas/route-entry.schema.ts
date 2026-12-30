@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { missingCode, wrongTypeCode } from "./error-codes.js";
 
 export const routeTypeSchema = z.enum([
   "knowledge-object",
@@ -24,7 +25,7 @@ export const routeStatusSchema = z.enum(["draft", "review", "published", "archiv
  * Language scripts (e.g. Arabic) are preserved.
  */
 export const routePathSchema = z
-  .string({ required_error: "GC_ROUTE_PATH_MISSING" })
+  .string(missingCode("GC_ROUTE_PATH_MISSING"))
   .min(1, "GC_ROUTE_PATH_MISSING")
   .refine((value) => value.startsWith("/"), "GC_ROUTE_PATH_INVALID")
   .refine((value) => !/^[^/]*:\/\//.test(value), "GC_ROUTE_PATH_INVALID")
@@ -66,12 +67,12 @@ export const routeRedirectSchema = z.object({
 });
 
 export const routeEntrySchema = z.object({
-  id: z.string({ required_error: "GC_ROUTE_ID_MISSING" }).min(1, "GC_ROUTE_ID_MISSING"),
+  id: z.string(missingCode("GC_ROUTE_ID_MISSING")).min(1, "GC_ROUTE_ID_MISSING"),
   sourceId: z
-    .string({ required_error: "GC_ROUTE_SOURCE_ID_MISSING" })
+    .string(missingCode("GC_ROUTE_SOURCE_ID_MISSING"))
     .min(1, "GC_ROUTE_SOURCE_ID_MISSING"),
   sourceType: z
-    .string({ required_error: "GC_ROUTE_SOURCE_TYPE_MISSING" })
+    .string(missingCode("GC_ROUTE_SOURCE_TYPE_MISSING"))
     .min(1, "GC_ROUTE_SOURCE_TYPE_MISSING"),
   type: routeTypeSchema,
   path: routePathSchema,
@@ -81,9 +82,9 @@ export const routeEntrySchema = z.object({
   status: routeStatusSchema,
   visibility: routeVisibilitySchema,
   isCanonical: z.boolean(),
-  alternates: z.array(routeAlternateSchema, { invalid_type_error: "GC_ROUTE_ALTERNATES_INVALID" }),
-  redirects: z.array(routeRedirectSchema, { invalid_type_error: "GC_ROUTE_REDIRECTS_INVALID" }),
+  alternates: z.array(routeAlternateSchema, wrongTypeCode("GC_ROUTE_ALTERNATES_INVALID")),
+  redirects: z.array(routeRedirectSchema, wrongTypeCode("GC_ROUTE_REDIRECTS_INVALID")),
   generatedAt: z
-    .string({ required_error: "GC_ROUTE_GENERATED_AT_MISSING" })
+    .string(missingCode("GC_ROUTE_GENERATED_AT_MISSING"))
     .min(1, "GC_ROUTE_GENERATED_AT_MISSING"),
 });

@@ -144,11 +144,11 @@ describe("GeoCore AI Engine", () => {
         },
       };
       const { answer } = buildExtractiveAnswer("Comment se forme le tartre ?", ctx, { maxLength: 90 });
-      expect(answer).toBe("Le tartre se forme sur les dents. Le tartre favorise la gingivite.");
+      expect(answer).toBe("Titre : Le tartre se forme sur les dents. […] Le tartre favorise la gingivite.");
     });
 
     it("converts markdown to plain prose", () => {
-      expect(markdownToPlainText("# H\n\n- **Gras** et [lien](https://x.y)\n1. Item")).toBe("Gras et lien Item");
+      expect(markdownToPlainText("# H\n\n- **Gras** et [lien](https://x.y)\n1. Item")).toBe("H : Gras et lien ; Item");
     });
   });
 });

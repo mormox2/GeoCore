@@ -2,6 +2,7 @@ import type { RouteEntry, RouteAlternate, RouteRedirect } from "../types/route-e
 import type { KnowledgeObject } from "../types/knowledge-object.js";
 import type { ResolvedMetadata } from "../types/metadata.js";
 import type { RouteType, RouteStatus, RouteVisibility } from "../types/route.js";
+import { isNeverExposedObject, isPublicKnowledgeObject, readObjectVisibility } from "../metadata/object-visibility.js";
 import { applyRoutePattern, joinSiteUrlAndPath, createRouteId } from "./route-utils.js";
 import {
   GC_ROUTE_LANGUAGE_MISSING,
@@ -84,10 +85,12 @@ export function createRouteEntryFromKnowledgeObject(input: {
     return null;
   }
 
-  // Visibility: published defaults to public; everything else falls back to
-  // internal, since the source object is not yet published.
+  // Visibility: public only for a published, public object; private/hidden declarations are
+  // kept, and everything else is internal. Metadata may hold a route back, never publish it.
   let visibility: RouteVisibility;
-  if (status === "published") {
+  if (isNeverExposedObject(object)) {
+    visibility = readObjectVisibility(object) as RouteVisibility;
+  } else if (isPublicKnowledgeObject(object) && status === "published") {
     visibility = "public";
   } else {
     visibility = "internal";

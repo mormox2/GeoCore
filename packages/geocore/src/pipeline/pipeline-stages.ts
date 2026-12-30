@@ -20,7 +20,7 @@ import { generateJsonLd } from "../schema/json-ld-generator.js";
 import { generateLlmsTxt } from "../llms/llms-generator.js";
 import { generateLlmsFullTxt } from "../llms/llms-full-generator.js";
 import { generateSitemap } from "../sitemap/sitemap-generator.js";
-import { generateStaticExport } from "../export/static-exporter.js";
+import { filterStaticExportObjects, generateStaticExport } from "../export/static-exporter.js";
 import { validateStaticExportBundle } from "../export/validate-static-export-bundle.js";
 
 import { createValidationStageResult } from "./pipeline-utils.js";
@@ -206,7 +206,7 @@ export function runRoutesValidationStage(input: {
     visibility: mode,
   });
 
-  const validation = validateRouteRegistry(routes);
+  const validation = validateRouteRegistry(routes, mode);
   const finishedAt = new Date().toISOString();
   const issues = normalizeValidationIssues(validation.issues, { stageId: "routes" });
 
@@ -236,6 +236,7 @@ export function runSearchValidationStage(input: {
     entities: input.dataset.entities,
     collections: input.dataset.collections,
     citations: input.dataset.citations,
+    sources: input.dataset.sources,
     media: input.dataset.media,
     visibility: mode,
     language: input.language,
@@ -271,14 +272,8 @@ export function runSchemaValidationStage(input: {
   const mode = input.mode ?? "public";
   const issues: ValidationIssue[] = [];
 
-  const eligibleObjects = input.dataset.objects.filter((obj) => {
-    const meta = input.metadata?.[obj.id];
-    const status = meta?.status ?? obj.status;
-    if (mode === "public") {
-      return status === "published";
-    }
-    return ["draft", "review", "published", "archived"].includes(status);
-  });
+  // Check exactly the objects the export publishes a schema for.
+  const eligibleObjects = filterStaticExportObjects({ objects: input.dataset.objects, visibility: mode });
 
   for (const obj of eligibleObjects) {
     const schemaOutput = generateJsonLd({

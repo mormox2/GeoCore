@@ -22,6 +22,9 @@ export type VectorSearchResult = {
   rank: number;
 };
 
+/** Identifies a stored document without its text and vector. */
+export type VectorDocumentRef = Pick<VectorDocument, "id" | "objectId" | "metadata">;
+
 /**
  * Universal interface for vector database and index storage engines.
  */
@@ -33,6 +36,11 @@ export interface VectorStore {
   delete(id: string): Promise<boolean>;
   count(): Promise<number>;
   clear(): Promise<void>;
+  /**
+   * Lists every stored document. Optional: without it, `vectorizeDataset` cannot find and remove
+   * the chunks that are no longer in the dataset.
+   */
+  list?(): Promise<VectorDocumentRef[]>;
 }
 
 /**
@@ -105,5 +113,9 @@ export class MemoryVectorStore implements VectorStore {
 
   async clear(): Promise<void> {
     this.documents.clear();
+  }
+
+  async list(): Promise<VectorDocumentRef[]> {
+    return [...this.documents.values()].map(({ id, objectId, metadata }) => ({ id, objectId, metadata }));
   }
 }

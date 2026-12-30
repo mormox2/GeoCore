@@ -2,9 +2,11 @@ import * as path from "node:path";
 import { loadConfig } from "../config/load-config.js";
 import { discoverKnowledgeFiles } from "../fs/discover-files.js";
 import { readKnowledgeFiles } from "../fs/read-knowledge-files.js";
-import { loadKnowledgeDataset } from "@mormo_mossaab/geocore";
+import { isPublicKnowledgeObject, loadKnowledgeDataset } from "@mormo_mossaab/geocore";
 import { createGeoCoreServer } from "@mormo_mossaab/geocore-server";
+import { formatLoaderDiagnostic, relevantLoaderDiagnostics } from "../output/format-loader-diagnostics.js";
 import { CliError } from "../utils/cli-error.js";
+import { toListenError } from "../utils/listen-error.js";
 
 export type ServeCommandOptions = {
   config?: string;
@@ -50,7 +52,23 @@ export async function serveCommand(options: ServeCommandOptions = {}): Promise<v
     inputs: rawInputs,
   });
 
-  const port = options.port ?? 3000;
+  const publicObjectsCount = dataset.objects.filter(isPublicKnowledgeObject).length;
+  // Each input yields one record at most: the difference is what the loader rejected.
+  const loadedCount = [
+    dataset.objects,
+    dataset.entities,
+    dataset.relationships,
+    dataset.collections,
+    dataset.taxonomyTerms,
+    dataset.glossaryEntries,
+    dataset.sources,
+    dataset.citations,
+    dataset.media,
+  ].reduce((sum, records) => sum + records.length, 0);
+  const rejectedCount = rawInputs.length - loadedCount;
+  const diagnostics = relevantLoaderDiagnostics(dataset.diagnostics);
+
+  const requestedPort = options.port ?? 3000;
   // Loopback by default: exposing the API on the network is an explicit --host 0.0.0.0.
   const host = options.host ?? "127.0.0.1";
   const siteUrl = options.siteUrl ?? config.siteUrl;
@@ -61,13 +79,15 @@ export async function serveCommand(options: ServeCommandOptions = {}): Promise<v
 
   const serverInstance = createGeoCoreServer({
     dataset,
-    port,
+    port: requestedPort,
     host,
     siteUrl,
     auth: authOptions,
   });
 
-  const { url } = await serverInstance.listen(port, host);
+  const { url, port } = await serverInstance.listen(requestedPort, host).catch((err: unknown) => {
+    throw toListenError(err, { port: requestedPort, host });
+  });
 
   if (options.json) {
     console.log(
@@ -79,6 +99,9 @@ export async function serveCommand(options: ServeCommandOptions = {}): Promise<v
           host,
           datasetId: dataset.id,
           objectsCount: dataset.objects.length,
+          publicObjectsCount,
+          rejectedCount,
+          diagnostics,
           openapiUrl: `${url}/api/openapi.json`,
           healthUrl: `${url}/api/health`,
         },
@@ -91,13 +114,19 @@ export async function serveCommand(options: ServeCommandOptions = {}): Promise<v
     console.log(`--------------------------------------------------`);
     console.log(`📡 URL:          ${url}`);
     console.log(`📚 Dataset:      ${dataset.name} (${dataset.id})`);
-    console.log(`📄 Objects:      ${dataset.objects.length} published`);
+    console.log(`📄 Objects:      ${publicObjectsCount} public / ${dataset.objects.length} total`);
+    if (rejectedCount > 0) {
+      console.log(`⛔ Rejected:     ${rejectedCount} invalid knowledge entries (not served)`);
+    }
     console.log(`📑 OpenAPI Docs: ${url}/api/openapi.json`);
     console.log(`🩺 Health check: ${url}/api/health`);
     console.log(`🔍 Search API:   ${url}/api/search?q=...`);
     console.log(`🧠 Hybrid Search:${url}/api/search/hybrid?q=...`);
     console.log(`🤖 AI Context:   ${url}/api/context/:id`);
     console.log(`--------------------------------------------------\n`);
+    for (const diagnostic of diagnostics) {
+      console.error(formatLoaderDiagnostic(diagnostic));
+    }
   }
 
   // Graceful shutdown handlers

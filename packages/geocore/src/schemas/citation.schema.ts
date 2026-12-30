@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { missingCode } from "./error-codes.js";
 
 // ─── Source Enums ────────────────────────────────────────────────────────────
 
@@ -35,11 +36,11 @@ export const sourceTrustLevelSchema = z.enum([
 
 export const knowledgeSourceSchema = z.object({
   id: z
-    .string({ required_error: "GC_CITATION_SOURCE_ID_MISSING" })
+    .string(missingCode("GC_CITATION_SOURCE_ID_MISSING"))
     .min(1, "GC_CITATION_SOURCE_ID_MISSING"),
   type: sourceTypeSchema,
   title: z
-    .string({ required_error: "GC_CITATION_SOURCE_TITLE_MISSING" })
+    .string(missingCode("GC_CITATION_SOURCE_TITLE_MISSING"))
     .min(1, "GC_CITATION_SOURCE_TITLE_MISSING"),
   status: sourceStatusSchema,
 
@@ -63,10 +64,10 @@ export const knowledgeSourceSchema = z.object({
   visibility: z.enum(["public", "internal", "private"]).optional(),
 
   createdAt: z
-    .string({ required_error: "GC_CITATION_SOURCE_CREATED_AT_MISSING" })
+    .string(missingCode("GC_CITATION_SOURCE_CREATED_AT_MISSING"))
     .min(1, "GC_CITATION_SOURCE_CREATED_AT_MISSING"),
   updatedAt: z
-    .string({ required_error: "GC_CITATION_SOURCE_UPDATED_AT_MISSING" })
+    .string(missingCode("GC_CITATION_SOURCE_UPDATED_AT_MISSING"))
     .min(1, "GC_CITATION_SOURCE_UPDATED_AT_MISSING"),
 });
 
@@ -93,13 +94,13 @@ export const citationConfidenceSchema = z.enum(["low", "medium", "high", "author
 
 export const knowledgeCitationSchema = z.object({
   id: z
-    .string({ required_error: "GC_CITATION_ID_MISSING" })
+    .string(missingCode("GC_CITATION_ID_MISSING"))
     .min(1, "GC_CITATION_ID_MISSING"),
   sourceId: z
-    .string({ required_error: "GC_CITATION_SOURCE_ID_MISSING" })
+    .string(missingCode("GC_CITATION_SOURCE_ID_MISSING"))
     .min(1, "GC_CITATION_SOURCE_ID_MISSING"),
   targetId: z
-    .string({ required_error: "GC_CITATION_TARGET_ID_MISSING" })
+    .string(missingCode("GC_CITATION_TARGET_ID_MISSING"))
     .min(1, "GC_CITATION_TARGET_ID_MISSING"),
   claimId: z.string().optional(),
 
@@ -122,9 +123,9 @@ export const knowledgeCitationSchema = z.object({
   notes: z.string().optional(),
 
   createdAt: z
-    .string({ required_error: "GC_CITATION_CREATED_AT_MISSING" })
+    .string(missingCode("GC_CITATION_CREATED_AT_MISSING"))
     .min(1, "GC_CITATION_CREATED_AT_MISSING"),
   updatedAt: z
-    .string({ required_error: "GC_CITATION_UPDATED_AT_MISSING" })
+    .string(missingCode("GC_CITATION_UPDATED_AT_MISSING"))
     .min(1, "GC_CITATION_UPDATED_AT_MISSING"),
 });

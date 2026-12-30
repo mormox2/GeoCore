@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { searchDocumentSchema } from "./search-document.schema.js";
+import { missingCode } from "./error-codes.js";
 
 export const searchIndexDiagnosticSeveritySchema = z.enum(["info", "warning", "error", "critical"]);
 
@@ -15,8 +16,8 @@ export const searchIndexDiagnosticSchema = z.object({
 });
 
 export const searchIndexSchema = z.object({
-  id: z.string({ required_error: "GC_SEARCH_INDEX_ID_MISSING" }).min(1, "GC_SEARCH_INDEX_ID_MISSING"),
-  name: z.string({ required_error: "GC_SEARCH_INDEX_NAME_MISSING" }).min(1, "GC_SEARCH_INDEX_NAME_MISSING"),
+  id: z.string(missingCode("GC_SEARCH_INDEX_ID_MISSING")).min(1, "GC_SEARCH_INDEX_ID_MISSING"),
+  name: z.string(missingCode("GC_SEARCH_INDEX_NAME_MISSING")).min(1, "GC_SEARCH_INDEX_NAME_MISSING"),
   language: z.string().optional(),
   documents: z.array(searchDocumentSchema),
   generatedAt: z.string().min(1),
