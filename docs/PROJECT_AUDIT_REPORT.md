@@ -95,9 +95,9 @@ La fonction `verifyAnswerGrounding` compare toute réponse avec le package de co
 
 | Workspace / Module | Fichiers de Tests | Tests Exécutés | Statut |
 |---|---|---|---|
-| `@mormo_mossaab/geocore` (Core Engine) | 97 fichiers | 868 tests | ✅ |
+| `@mormo_mossaab/geocore` (Core Engine) | 97 fichiers | 902 tests | ✅ |
 | `@mormo_mossaab/geocore-ai` (RAG Context) | 3 fichiers | 52 tests | ✅ |
-| `@mormo_mossaab/geocore-cli` (CLI Tools) | 19 fichiers | 131 tests | ✅ |
+| `@mormo_mossaab/geocore-cli` (CLI Tools) | 20 fichiers | 135 tests | ✅ |
 | `@mormo_mossaab/geocore-db` (Database) | 6 fichiers | 65 tests | ✅ |
 | `@mormo_mossaab/geocore-next` (Next.js Layer) | 3 fichiers | 40 tests | ✅ |
 | `@mormo_mossaab/geocore-server` (HTTP REST) | 2 fichiers | 93 tests | ✅ |
@@ -107,7 +107,7 @@ La fonction `verifyAnswerGrounding` compare toute réponse avec le package de co
 | `examples/nextjs-app` (Reference App) | 1 fichier | 20 tests | ✅ |
 | `examples/rtimidental` (Domaine Dentaire) | 1 fichier | 6 tests | ✅ |
 | `examples/dawajinpro` (Domaine Avicole) | 1 fichier | 9 tests | ✅ |
-| **TOTAL MONOREPO** | **137 fichiers** | **1377 tests** | ✅ |
+| **TOTAL MONOREPO** | **138 fichiers** | **1415 tests** | ✅ |
 
 ---
 
@@ -159,6 +159,7 @@ Même méthode : chaque défaut est reproduit avant correction, puis rejoué sur
 - **Fuites de données** : l'export JSON, `/api/citations`, `/api/objects`, la recherche, le sitemap et le JSON-LD pouvaient montrer des citations confidentielles, des médias privés ou des identifiants de brouillons. Une règle unique, `createExposurePolicy`, s'applique à tout ce qui entoure un objet.
 - **Recherche** : classement BM25 réel, accents et requêtes de plusieurs mots pris en compte, index vectoriel sans fragments périmés, reprise après une indexation partielle.
 - **Chargement et CLI** : une faute de frappe dans `visibility` ou `status` bloque la publication au lieu de rendre l'objet public ; `exclude` fonctionne ; les fichiers périmés d'un export précédent sont retirés ; OpenAI n'est appelé qu'avec `--provider openai`.
+- **Champs sans effet** (corrigé après l'audit) : `draft: true`, `private: true`, `visible: false` et leurs équivalents, qui ne donnaient qu'un avertissement, sont des erreurs (`GC_LOADER_FIELD_INEFFECTIVE`) en Markdown comme en JSON. L'objet n'est pas chargé et le message indique le champ à écrire (`status: draft`, `visibility: private`). `draft: false` ne donne qu'un avertissement.
 - **Stockage SQL** : visibilité respectée, collections, taxonomie et glossaire enregistrés, synchronisation complète et suppression des enregistrements périmés.
 - **Serveur et Next.js** : `405` avec `Allow`, `400` pour une URL mal formée, `nosniff`, pages non publiques en `noindex`.
 - **Dépendances** : `zod` 4 ; `npm audit` : 0 vulnérabilité (3 auparavant).
@@ -166,5 +167,4 @@ Même méthode : chaque défaut est reproduit avant correction, puis rejoué sur
 **Points restants** :
 - Aucun type `any` explicite ne subsiste dans le code source ; `npm run check:any` le vérifie en CI.
 - Le contrôle d'ancrage est lexical : il ne comprend ni la négation ni les synonymes.
-- `draft: true`, `private: true` ou `visible: false` dans un en-tête ne donnent qu'un avertissement : seuls `status` et `visibility` agissent.
 - Le serveur ne limite pas le débit des requêtes ; à faire dans le proxy.

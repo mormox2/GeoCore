@@ -76,8 +76,17 @@ Un détartrage annuel ou semestriel prévient le déchaussement et la gingivite.
 - The frontmatter accepts quoted values, lists, nested maps and comments. Other YAML constructs
   (multi-line text, anchors, inline maps) are errors that give the line number.
 - A misspelled `visibility` or `status` is an error and the object is not loaded, so a typo cannot
-  publish it. Any other unknown field gives a warning. In particular, `draft: true` or
-  `private: true` has **no effect**: use `status` and `visibility`.
+  publish it.
+- Only `status` and `visibility` hide an object. Fields that look like they do (`draft: true`,
+  `private: true`, `hidden: true`, `archived: true`, `visible: false`, `public: false`,
+  `published: false`…) are errors too: the object is not loaded, the export is refused, and the
+  message gives the field to write instead (`status: draft`, `visibility: private`). A value that
+  is neither yes nor no (`draft:` left empty, `published: 2027-01-01`) is also refused; for a
+  publication date use `publishedAt`.
+- The opposite values (`draft: false`, `public: true`) hide nothing: they give a warning and are
+  ignored. They do not publish the object either. Any other unknown field also gives a warning.
+- The same rules apply to JSON knowledge objects. Under `metadata`, custom fields are allowed, so
+  only an explicit request to hide the object (`metadata.private: true`) is refused.
 - Relationships are declared in their own JSON file of type `relationship`, not in the frontmatter.
 
 ---
