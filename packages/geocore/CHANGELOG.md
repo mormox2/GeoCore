@@ -1,5 +1,41 @@
 # @mormo_mossaab/geocore
 
+## 2.0.0
+
+### Major Changes
+
+- 347812e: **Breaking: the exported schemas are now Zod 4 schemas.** Upgrade the runtime dependency `zod` from 3.x to `^4.6.7`, which fixes a memory exhaustion while validating oversized constrained collections (GHSA-mrhx-c7xc-m3w5).
+  
+  **Who is affected.** The exported schemas (`knowledgeObjectSchema`, `routeEntrySchema`…) are now Zod 4 schemas:
+  
+  - If you only call the GeoCore functions, or `parse`/`safeParse` on an exported schema, no change is needed: every `GC_*` code, every inferred type and the accepted JSON stay the same, except as listed below.
+  - If you combine an exported schema with your own Zod schemas (`z.object({ ko: knowledgeObjectSchema })`, `.extend()`, `z.infer`…) or test `error instanceof z.ZodError`, upgrade your project to Zod 4 (`npm install zod@^4.6.7`). Mixing Zod 3 with these schemas fails at compile time or at run time.
+  
+  **Visible differences.**
+  
+  - Messages that are not `GC_*` codes use the Zod 4 wording (for example `Invalid input: expected string, received undefined` instead of `Required`), including inside the messages of validation reports. Zod's own `issue.code` values change too (`invalid_enum_value` → `invalid_value`, `invalid_string` → `invalid_format`).
+  - An empty array given where a non-empty string is expected is reported by two issues instead of one.
+  - An unknown key in the `stages` of a pipeline config is reported on `stages` instead of `stages.<key>`.
+  - Infinite numbers and integers beyond `Number.MAX_SAFE_INTEGER` are now rejected.
+
+### Minor Changes
+
+- 347812e: Public channels no longer expose data attached to non-public items. One shared rule, `createExposurePolicy` (new export), decides which entities, collections, sources, citations, media and relationships may be shown in static exports, the search index input, JSON-LD, llms.txt, sitemaps, routes and the entity, media, citation and AI context APIs.
+  
+  - Each exported JSON file only contains the data related to its object, instead of the whole dataset.
+  - `getCitation` and `listCitations` hide citations whose source or target is not visible to the caller, and answer them like missing ones.
+  - The object, search, AI context, entity and media APIs remove the ids of non-visible items from the lists they return.
+  - JSON-LD articles cite only their own active, public citations, as `CreativeWork` entries, and use the author entity's name. A raw author id is no longer published as a name.
+  - JSON-LD uses the requested page or article type (such as `MedicalWebPage`) as its `@type`. A type that cannot be built falls back to `Article` with a `GC_SCHEMA_TYPE_UNSUPPORTED` warning.
+  - Sitemaps only list active, public images.
+  - A private source or media asset blocks publication only when a public object references it.
+- 347812e: Search and Markdown loading fixes.
+  
+  - `searchKnowledge` now ranks results with BM25 (title above summary above body), ignores accents and case, matches words that are not adjacent, ignores function words, and returns nothing for an empty query.
+  - Search documents and the search index list only the entities, collections, citations and media linked to each object, and never non-public ones in public visibility. Their `text` contains entity names instead of ids. `generateSearchIndex` and `createSearchDocumentFromKnowledgeObject` accept `sources`, needed to leave out citations of private sources, and `createSearchDocumentFromKnowledgeObject` no longer lists everything it is given.
+  - Frontmatter supports quoted values, block and one-line lists, nested maps and trailing comments. Other YAML constructs, duplicate fields and bad indentation give an error with the line number.
+  - A misspelled `visibility` or `status` field is now an error and the object is not loaded. Any other unknown field gives a warning.
+
 ## 1.1.2
 
 ### Patch Changes
