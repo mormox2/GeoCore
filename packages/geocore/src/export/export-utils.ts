@@ -1,7 +1,7 @@
 import type { StaticExportAssetType } from "../types/static-export-asset.js";
 import type { StaticExportAsset } from "../types/static-export-asset.js";
 import type { KnowledgeObject } from "../types/knowledge-object.js";
-import type { KnowledgeStatus } from "../types/metadata.js";
+import { isPublicKnowledgeObject } from "../metadata/object-visibility.js";
 
 const MIME_MAP: Record<StaticExportAssetType, string> = {
   markdown: "text/markdown",
@@ -87,15 +87,9 @@ export function dedupeStaticExportAssets(assets: StaticExportAsset[]): StaticExp
   return out;
 }
 
-const PUBLISHED: ReadonlySet<KnowledgeStatus> = new Set<KnowledgeStatus>(["published"]);
-
 /**
  * Returns true when the object qualifies as a public export candidate.
  */
 export function isPublicExportObject(object: KnowledgeObject): boolean {
-  if (!object) return false;
-  if (!PUBLISHED.has(object.status)) return false;
-  const vis = (object.metadata as { visibility?: string } | undefined)?.visibility;
-  if (vis && vis !== "public") return false;
-  return true;
+  return Boolean(object) && isPublicKnowledgeObject(object);
 }

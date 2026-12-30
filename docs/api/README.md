@@ -42,23 +42,27 @@ marked `private` or `hidden` are never exposed, even with an API key.
 | Status | Meaning |
 | --- | --- |
 | `200` | Success. JSON bodies follow `{ status: "ok", meta, data }` (lists add `pagination`). |
-| `400` | Invalid parameter (`limit`/`offset` not a non-negative integer, missing or too long `q`). |
+| `400` | Invalid parameter (`limit`/`offset` not a non-negative integer; `q` missing, blank or longer than 500 characters) or malformed URL. |
 | `401` | A key is required (`/api/validate`, `POST /api/vectorize`). |
 | `403` | Valid API key that is not an admin key on `POST /api/vectorize`. |
 | `404` | Unknown route, missing resource, or resource not visible to the caller. |
+| `405` | Method not supported on this route; the `Allow` header lists the supported ones. |
 | `500` | Internal error. The body never contains internal details. |
+
+Every response carries `X-Content-Type-Options: nosniff`. The server has no rate limiting: add it in
+the reverse proxy when the API is public.
 
 ### Endpoints
 
 | Method & path | Auth | Description |
 | --- | --- | --- |
-| `GET /api/health` (alias `/health`) | — | Status, dataset id and object count. |
+| `GET /api/health` (alias `/health`) | — | Status, dataset id and number of public objects (`objectsCount`). A valid API key also gets `internalObjectsCount`. |
 | `GET /api/openapi.json` | — | OpenAPI 3.1 specification. |
 | `GET /api/llms.txt`, `/api/llms-full.txt` (aliases at the root) | — | LLM-oriented summaries of the public dataset. |
 | `GET /api/sitemap.xml` (alias `/sitemap.xml`) | — | XML sitemap (uses `siteUrl`). |
-| `GET /api/search?q=&language=&limit=` | — | Lexical full-text search. |
+| `GET /api/search?q=&language=&limit=` | — | Lexical full-text search ranked with BM25 (title above summary above body); accents and case are ignored. |
 | `GET /api/search/hybrid?q=&language=&limit=` | — | Lexical + vector search fused with Reciprocal Rank Fusion. Public objects only. |
-| `GET /api/answer?q=&language=` | — | Grounded answer for `<geocore-widget>` (see §2). `q` is limited to 500 characters. |
+| `GET /api/answer?q=&language=` | — | Grounded answer for `<geocore-widget>` (see §2). |
 | `POST /api/vectorize` | admin | Re-indexes the vector store and returns a report. |
 | `GET /api/objects?limit=&offset=` · `GET /api/objects/:id` | — / key for internal | Knowledge objects. |
 | `GET /api/entities?limit=&offset=` · `GET /api/entities/:id` | — / key for internal | Knowledge-graph entities. |
@@ -112,8 +116,12 @@ Implemented identically by `GET /api/answer` (geocore-server) and `handleAnswerA
 **No verified answer** (`200`): `{ "status": "no-answer", "data": null, "message": "…" }`
 
 Nothing is generated: the answer is extracted from the best matching public object and only
-returned when every sentence passes `verifyAnswerGrounding`. When no candidate passes, the
-endpoint says so instead of guessing. The widget additionally rejects any answer whose
+returned when every sentence passes `verifyAnswerGrounding`. The object must contain every
+meaningful word of the question ("aspirine", "prix"…); when no candidate does, the endpoint says
+so instead of guessing. There are no synonyms, so rephrasing a question can give an answer.
+
+In `answer`, sentences stay in document order, preceded by their heading or list lead-in
+("Contre-indications : …"). List items are separated by " ; " and omitted text is marked " […] ". The widget additionally rejects any answer whose
 `grounding.isGrounded` is not `true`.
 
 ### `<geocore-widget>`
@@ -154,9 +162,13 @@ Only the main entry points are listed; each package also exports its TypeScript 
 
 `new SqlKnowledgeRepository(driver, { placeholders })` works with any driver implementing
 `exec(sql)`, `query(sql, params)` and `run(sql, params)`. Use `placeholders: "sqlite"`
-(default, `?`) for SQLite or MySQL and `"postgres"` (`$1, $2, …`) for `pg` or PGlite.
-Writes are portable upserts (`ON CONFLICT (id) DO UPDATE`), and `init()` creates or migrates
-the schema.
+(default, `?`) for SQLite and `"postgres"` (`$1, $2, …`) for `pg` or PGlite. MySQL is not
+supported: writes are upserts (`ON CONFLICT (id) DO UPDATE`), which it does not have.
+
+`init()` creates or migrates the schema, including the tables for collections, taxonomy terms and
+glossary entries; run an import or a sync once to fill them in an existing database. A driver may
+also provide `transaction(fn)`, which makes imports and syncs atomic. `syncDatasetToRepository`
+writes every content change, and `pruneDeleted` removes stale records of every type.
 
 ### Next.js (`geocore-next`)
 
@@ -167,7 +179,11 @@ export const GET = (req: Request) => handleAnswerApi(dataset, req);
 ```
 
 `handleContextApi` follows the same visibility rule as the server: drafts and internal
-objects answer `404`.
+objects answer `404`. `handleSearchApi` answers `400` for a missing, blank or too long query.
+
+`generateNextMetadata` only gives `noindex, nofollow` for an object that is not public. Pass
+`previewNonPublic: true` to describe drafts and internal objects in previews behind authentication;
+`private` and `hidden` objects are never described.
 
 ### Module resolution
 

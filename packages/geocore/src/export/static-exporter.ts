@@ -1,3 +1,4 @@
+import { createExposurePolicy, filterExposedContext, selectObjectContext } from "../metadata/exposure-policy.js";
 import { isNeverExposedObject, isPublicKnowledgeObject } from "../metadata/object-visibility.js";
 import type { KnowledgeObject } from "../types/knowledge-object.js";
 import type { ResolvedMetadata } from "../types/metadata.js";
@@ -138,12 +139,20 @@ export function generateStaticExport(input: GenerateStaticExportInput): StaticEx
 
   const visibility = input.visibility ?? "public";
 
+  // Everything below reads the exposed objects, context and metadata, never the raw input lists.
+  // The policy sees all objects, so references to excluded ones are recognized and dropped.
+  const policy = createExposurePolicy(input, visibility);
+  const context = filterExposedContext(input, policy);
+  const metadata = input.metadata && Object.fromEntries(
+    Object.entries(input.metadata).map(([id, meta]) => [id, policy.exposeMetadata(meta)])
+  );
+
   // 1. Filter exportable objects.
   const filtered = filterStaticExportObjects({
     objects: input.objects,
     visibility,
     language: input.language,
-  });
+  }).map(policy.exposeObject);
 
   // Emit diagnostics for excluded objects.
   const filteredIds = new Set(filtered.map((o) => o.id));
@@ -190,16 +199,12 @@ export function generateStaticExport(input: GenerateStaticExportInput): StaticEx
   // 2-5. Per-object assets (Markdown, JSON, JSON-LD).
   for (const obj of filtered) {
     const routePath = routeMap.get(obj.id);
-    const meta = input.metadata?.[obj.id];
+    const meta = metadata?.[obj.id];
 
     const rendererInput = createRendererInputForExport({
       object: obj,
       metadata: meta,
-      relationships: input.relationships,
-      entities: input.entities,
-      collections: input.collections,
-      citations: input.citations,
-      media: input.media,
+      ...selectObjectContext(obj, context, meta),
     });
 
     // Markdown
@@ -235,12 +240,7 @@ export function generateStaticExport(input: GenerateStaticExportInput): StaticEx
       const schemaOutput = generateJsonLd({
         object: obj,
         metadata: meta,
-        relationships: input.relationships,
-        entities: input.entities,
-        collections: input.collections,
-        citations: input.citations,
-        sources: input.sources,
-        media: input.media,
+        ...context,
       });
       const path = createExportPath({ type: "json-ld", routePath, slug: obj.slug, language: obj.language });
       assets.push(makeAsset({
@@ -271,12 +271,8 @@ export function generateStaticExport(input: GenerateStaticExportInput): StaticEx
       id: `${input.id}_search`,
       name: input.siteName,
       objects: filtered,
-      metadata: input.metadata,
-      relationships: input.relationships,
-      entities: input.entities,
-      collections: input.collections,
-      citations: input.citations,
-      media: input.media,
+      metadata,
+      ...context,
       visibility,
       language: input.language,
     });
@@ -298,12 +294,8 @@ export function generateStaticExport(input: GenerateStaticExportInput): StaticEx
       siteUrl: input.siteUrl,
       language: input.language,
       objects: filtered,
-      metadata: input.metadata,
-      relationships: input.relationships,
-      entities: input.entities,
-      collections: input.collections,
-      citations: input.citations,
-      sources: input.sources,
+      metadata,
+      ...context,
     });
     assets.push(makeAsset({
       type: "llms",
@@ -323,12 +315,8 @@ export function generateStaticExport(input: GenerateStaticExportInput): StaticEx
       siteUrl: input.siteUrl,
       language: input.language,
       objects: filtered,
-      metadata: input.metadata,
-      relationships: input.relationships,
-      entities: input.entities,
-      collections: input.collections,
-      citations: input.citations,
-      sources: input.sources,
+      metadata,
+      ...context,
     });
     assets.push(makeAsset({
       type: "llms-full",
@@ -347,8 +335,8 @@ export function generateStaticExport(input: GenerateStaticExportInput): StaticEx
       siteUrl: input.siteUrl,
       language: input.language,
       objects: filtered,
-      metadata: input.metadata,
-      media: input.media,
+      metadata,
+      media: context.media,
       visibility,
     });
     assets.push(makeAsset({

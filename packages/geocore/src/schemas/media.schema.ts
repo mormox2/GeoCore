@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { missingCode } from "./error-codes.js";
 
 // ─── Media Enums ──────────────────────────────────────────────────────────────
 
@@ -35,17 +36,17 @@ export const consentStatusSchema = z.enum([
 
 export const mediaAssetFullSchema = z.object({
   id: z
-    .string({ required_error: "GC_MEDIA_ID_MISSING" })
+    .string(missingCode("GC_MEDIA_ID_MISSING"))
     .min(1, "GC_MEDIA_ID_MISSING"),
   type: mediaTypeSchema,
   title: z
-    .string({ required_error: "GC_MEDIA_TITLE_MISSING" })
+    .string(missingCode("GC_MEDIA_TITLE_MISSING"))
     .min(1, "GC_MEDIA_TITLE_MISSING"),
   status: mediaStatusSchema,
   visibility: mediaVisibilitySchema,
 
   source: z
-    .string({ required_error: "GC_MEDIA_SOURCE_MISSING" })
+    .string(missingCode("GC_MEDIA_SOURCE_MISSING"))
     .min(1, "GC_MEDIA_SOURCE_MISSING"),
   canonicalUrl: z.string().optional(),
 
@@ -82,9 +83,9 @@ export const mediaAssetFullSchema = z.object({
   privacyLevel: z.enum(["public", "sensitive", "confidential"]).optional(),
 
   createdAt: z
-    .string({ required_error: "GC_MEDIA_CREATED_AT_MISSING" })
+    .string(missingCode("GC_MEDIA_CREATED_AT_MISSING"))
     .min(1, "GC_MEDIA_CREATED_AT_MISSING"),
   updatedAt: z
-    .string({ required_error: "GC_MEDIA_UPDATED_AT_MISSING" })
+    .string(missingCode("GC_MEDIA_UPDATED_AT_MISSING"))
     .min(1, "GC_MEDIA_UPDATED_AT_MISSING"),
 });

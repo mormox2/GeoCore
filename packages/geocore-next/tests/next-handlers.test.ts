@@ -66,6 +66,44 @@ describe("Next.js Route Handlers", () => {
     expect(body.status).toBe("not-found");
     expect(JSON.stringify(body)).not.toContain("confidentielle");
   });
+
+  it("handleContextApi answers private objects exactly like missing ones", async () => {
+    const id = rtimidentalFixture.id;
+    const withVisibility = (visibility: "internal" | "private" | "hidden") => ({
+      ...apiDatasetFixture,
+      objects: apiDatasetFixture.objects.map((o) => (o.id === id ? { ...o, visibility } : o)),
+    });
+    const without = { ...apiDatasetFixture, objects: apiDatasetFixture.objects.filter((o) => o.id !== id) };
+    const read = async (dataset: typeof apiDatasetFixture) => {
+      const res = handleContextApi(dataset, id);
+      const body = await res.json();
+      return { status: res.status, body: { ...body, meta: { ...body.meta, generatedAt: "" } } };
+    };
+
+    const missing = await read(without);
+    expect(missing.status).toBe(404);
+    for (const visibility of ["internal", "private", "hidden"] as const) {
+      expect(await read(withVisibility(visibility))).toEqual(missing);
+    }
+  });
+
+  it("handleSearchApi answers 400 for a missing, blank or too long query", async () => {
+    for (const query of [null, undefined, "", "   ", "a".repeat(501)]) {
+      const res = handleSearchApi(apiDatasetFixture, query);
+      expect(res.status).toBe(400);
+      const body = await res.json();
+      expect(body.status).toBe("error");
+      expect(body.data).toBeUndefined();
+    }
+    expect(handleSearchApi(apiDatasetFixture, "a".repeat(500)).status).toBe(200);
+  });
+
+  it("handleSearchApi answers 400 for an invalid limit", () => {
+    for (const limit of [-1, 1.5, Number.NaN]) {
+      expect(handleSearchApi(apiDatasetFixture, "détartrage", { limit }).status).toBe(400);
+    }
+    expect(handleSearchApi(apiDatasetFixture, "détartrage", { limit: 0 }).status).toBe(200);
+  });
 });
 
 describe("Next.js Components Helpers", () => {

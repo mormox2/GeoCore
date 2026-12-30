@@ -20,8 +20,8 @@ describe("Schema Fixture Integration Tests", () => {
     expect(output.jsonLd.headline).toBe("Le détartrage abîme-t-il les dents ?");
     expect(output.jsonLd.description).toContain("effets du détartrage sur l'émail");
     
-    const author = output.jsonLd.author as any;
-    expect(author?.name).toBe("author_dr_mossaab_rtimi");
+    // The fixture has no entity for the author id, and a raw id is not published as a name.
+    expect(output.jsonLd.author).toBeUndefined();
   });
 
   it("should generate and validate Dawajin Pro JSON-LD fixture", () => {
@@ -37,7 +37,6 @@ describe("Schema Fixture Integration Tests", () => {
     expect(output.jsonLd.headline).toBe("Gestion des créances clients");
     expect(output.jsonLd.description).toContain("Guide pour comprendre et suivre les soldes clients");
     
-    const author = output.jsonLd.author as any;
-    expect(author?.name).toBe("author_dawajin_team");
+    expect(output.jsonLd.author).toBeUndefined();
   });
 });

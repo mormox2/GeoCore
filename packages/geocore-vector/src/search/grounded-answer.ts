@@ -3,7 +3,7 @@ import { getAiContext } from "@mormo_mossaab/geocore";
 import { buildExtractiveAnswer, verifyAnswerGrounding } from "@mormo_mossaab/geocore-ai";
 import type { EmbeddingProvider } from "../embedding/embedding-provider.js";
 import type { VectorStore } from "../store/vector-store.js";
-import { vectorizeDataset } from "../pipeline/vectorize-dataset.js";
+import { ensureVectorized } from "../pipeline/vectorize-dataset.js";
 import { searchHybrid, type HybridSearchResultItem } from "./hybrid-search.js";
 
 /** Payload returned by `/answer` endpoints and consumed by `<geocore-widget>`. */
@@ -21,31 +21,11 @@ export type FindGroundedAnswerOptions = {
   candidates?: number;
 };
 
-const pendingVectorizations = new WeakMap<VectorStore, Promise<unknown>>();
-
-/**
- * Vectorizes the dataset into an empty store, once, even when several requests
- * arrive concurrently.
- */
-export async function ensureVectorized(
-  dataset: KnowledgeDataset,
-  store: VectorStore,
-  provider: EmbeddingProvider
-): Promise<void> {
-  if ((await store.count()) > 0) return;
-  let pending = pendingVectorizations.get(store);
-  if (!pending) {
-    pending = vectorizeDataset(dataset, store, provider).finally(() => pendingVectorizations.delete(store));
-    pendingVectorizations.set(store, pending);
-  }
-  await pending;
-}
-
 /**
  * Answers a question from the knowledge base without generating text: finds the best
  * object with hybrid search, extracts its most relevant sentences and returns them only
- * when they pass the grounding check. Returns null rather than guessing when no
- * candidate shares terms with the question or none is grounded.
+ * when they pass the grounding check. Returns null rather than guessing when no candidate
+ * mentions every content term of the question, states it in its body, and is grounded.
  */
 export async function findGroundedAnswer(
   dataset: KnowledgeDataset,
@@ -70,7 +50,7 @@ export async function findGroundedAnswer(
 
     const context = contextRes.data;
     const extracted = buildExtractiveAnswer(query, context);
-    if (extracted.matchedQueryTerms === 0 || !extracted.answer) continue;
+    if (!extracted.answer) continue; // the object does not cover the question
 
     const grounding = verifyAnswerGrounding(extracted.answer, context);
     if (!grounding.isGrounded) continue;

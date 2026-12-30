@@ -405,12 +405,12 @@ function evidenceFor(dataset, obj) {
 
 /**
  * Hybrid search over the embedded dataset, then an extractive answer: the summary of the
- * best object sharing terms with the question, verified with the grounding check.
+ * best object that covers every term of the question, verified with the grounding check.
  */
 function answerFromDataset(query) {
   const dataset = DATASETS[currentDatasetKey];
   const results = hybridSearch(query, dataset.objects, { limit: 3 });
-  const top = results.find((r) => r.matchedQueryTerms > 0);
+  const top = results.find((r) => r.coversQuestion);
   if (!top) return { results, answer: null };
 
   const obj = dataset.objects.find((o) => o.id === top.objectId);

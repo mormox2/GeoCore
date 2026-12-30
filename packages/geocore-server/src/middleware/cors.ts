@@ -17,7 +17,7 @@ export type CorsOptions = {
 
 const DEFAULT_CORS_OPTIONS: CorsOptions = {
   origin: "*",
-  methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS", "HEAD"],
+  methods: ["GET", "HEAD", "POST", "OPTIONS"],
   allowedHeaders: ["Content-Type", "Authorization", "X-Api-Key", "X-Requested-With"],
   maxAge: 86400,
 };

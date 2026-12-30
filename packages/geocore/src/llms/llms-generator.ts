@@ -5,6 +5,7 @@ import { filterLlmsPublicObjects } from "./llms-filter.js";
 import { createLlmsOutputId, extractLlmsEntities, isLlmsPublicObject, dedupeLlmsValues } from "./llms-utils.js";
 import { formatLlmsLink, formatLlmsList } from "./llms-formatters.js";
 import { validateLlmsOutput } from "./validate-llms-output.js";
+import { createExposurePolicy } from "../metadata/exposure-policy.js";
 import * as codes from "../validation/validation-codes.js";
 import { readString } from "../internal/read-field.js";
 
@@ -39,6 +40,10 @@ export function generateLlmsTxt(input: GenerateLlmsInput): LlmsOutput {
   }
 
   const publicObjects = filterLlmsPublicObjects(input);
+
+  // Related ids are listed by name: leave out the ones the dataset marks as non-public.
+  const policy = createExposurePolicy(input);
+  const isListable = (id: string): boolean => !policy.isNodeWithheld(id);
 
   if (publicObjects.length === 0) {
     diagnostics.push({
@@ -87,7 +92,7 @@ export function generateLlmsTxt(input: GenerateLlmsInput): LlmsOutput {
   // Extract important entities
   const allEntities: string[] = [];
   for (const obj of publicObjects) {
-    const entities = extractLlmsEntities(obj, input.metadata?.[obj.id], input.relationships);
+    const entities = extractLlmsEntities(obj, input.metadata?.[obj.id], input.relationships).filter(isListable);
     allEntities.push(...entities);
   }
   const dedupedEntities = dedupeLlmsValues(allEntities);

@@ -79,7 +79,9 @@ $$RRF(d) = \frac{w_{\text{lexical}}}{60 + \text{rank}_{\text{lexical}}(d)} + \fr
 ## 5. Garde-Fous Anti-Hallucination & Ancrage Clinique
 
 La fonction `verifyAnswerGrounding` compare toute réponse avec le package de contexte GeoCore certifié :
-- **Vérification phrase par phrase** : chaque phrase est une affirmation ; elle est étayée si au moins la moitié de ses mots porteurs de sens figurent dans la preuve (objet, entités, citations, sources). Les phrases non étayées sont listées dans `unsupportedClaims`.
+- **Vérification phrase par phrase** : chaque phrase est une affirmation ; elle est étayée si au moins la moitié de ses mots porteurs de sens figurent dans la preuve (objet, entités, citations, sources). Les phrases non étayées sont listées dans `unsupportedClaims`. Les phrases courtes et les écritures non latines sont vérifiées aussi.
+- **Nombres** : une dose, un seuil ou une durée doit figurer dans la preuve avec la même unité et le même signe de comparaison (`500 mg/j` n'est pas étayé par `500 mg/kg`).
+- **Réponses extraites** : l'objet doit contenir chaque mot porteur de sens de la question, sinon aucune réponse n'est donnée ; le titre de la section reste devant le texte cité (« Contre-indications : … »).
 - **Entités et sources** : les entités et sources nommées dans la réponse sont reconnues (`matchedEntities`, `matchedSources`) ; les entités reconnues contribuent au score.
 - **Calcul du risque** (score ∈ [0, 1] = 0,8 × part des affirmations étayées + 0,2 × part des entités reconnues) :
   - **`low`** : toutes les affirmations sont étayées et score ≥ 0,6.
@@ -93,19 +95,19 @@ La fonction `verifyAnswerGrounding` compare toute réponse avec le package de co
 
 | Workspace / Module | Fichiers de Tests | Tests Exécutés | Statut |
 |---|---|---|---|
-| `@mormo_mossaab/geocore` (Core Engine) | 91 fichiers | 672 tests | ✅ |
-| `@mormo_mossaab/geocore-ai` (RAG Context) | 1 fichier | 13 tests | ✅ |
-| `@mormo_mossaab/geocore-cli` (CLI Tools) | 9 fichiers | 25 tests | ✅ |
-| `@mormo_mossaab/geocore-db` (Database) | 2 fichiers | 9 tests | ✅ |
-| `@mormo_mossaab/geocore-next` (Next.js Layer) | 2 fichiers | 15 tests | ✅ |
-| `@mormo_mossaab/geocore-server` (HTTP REST) | 1 fichier | 25 tests | ✅ |
-| `@mormo_mossaab/geocore-vector` (Vector Engine) | 1 fichier | 12 tests | ✅ |
-| `@geocore/studio` (Web Studio IDE) | 1 fichier | 8 tests | ✅ |
-| `@geocore/site` (Landing Page) | 1 fichier | 38 tests | ✅ |
-| `examples/nextjs-app` (Reference App) | 1 fichier | 16 tests | ✅ |
+| `@mormo_mossaab/geocore` (Core Engine) | 97 fichiers | 868 tests | ✅ |
+| `@mormo_mossaab/geocore-ai` (RAG Context) | 3 fichiers | 52 tests | ✅ |
+| `@mormo_mossaab/geocore-cli` (CLI Tools) | 19 fichiers | 131 tests | ✅ |
+| `@mormo_mossaab/geocore-db` (Database) | 6 fichiers | 65 tests | ✅ |
+| `@mormo_mossaab/geocore-next` (Next.js Layer) | 3 fichiers | 40 tests | ✅ |
+| `@mormo_mossaab/geocore-server` (HTTP REST) | 2 fichiers | 93 tests | ✅ |
+| `@mormo_mossaab/geocore-vector` (Vector Engine) | 2 fichiers | 40 tests | ✅ |
+| `@geocore/studio` (Web Studio IDE) | 1 fichier | 11 tests | ✅ |
+| `@geocore/site` (Landing Page) | 1 fichier | 42 tests | ✅ |
+| `examples/nextjs-app` (Reference App) | 1 fichier | 20 tests | ✅ |
 | `examples/rtimidental` (Domaine Dentaire) | 1 fichier | 6 tests | ✅ |
 | `examples/dawajinpro` (Domaine Avicole) | 1 fichier | 9 tests | ✅ |
-| **TOTAL MONOREPO** | **112 fichiers** | **848 tests** | ✅ |
+| **TOTAL MONOREPO** | **137 fichiers** | **1377 tests** | ✅ |
 
 ---
 
@@ -149,5 +151,20 @@ Un audit approfondi a été mené, chaque constat étant reproduit par un script
 
 - **Durcissement (lot C)** : les ressources non publiques répondent `404` comme les ressources absentes (plus de sondage d'identifiants) ; clé API dans l'URL dépréciée (`allowQueryApiKey: false` pour la refuser) ; `geocore serve` écoute sur `127.0.0.1` par défaut ; CSP stricte sur le site Vercel (scripts par hachage, vérifiée dans Chromium), `Referrer-Policy` et `Permissions-Policy` ajoutés, `X-XSS-Protection` retiré ; CORS ouvert sur `/renderer/*` pour que le widget intégré sur un autre site charge son module ; `engines.node >= 20` testé en CI sur Node 20 et 22 ; référence d'API dans `docs/api/README.md`.
 
+### Second audit (décembre 2026)
+
+Même méthode : chaque défaut est reproduit avant correction, puis rejoué sur l'ensemble des corrections réunies.
+
+- **Réponses cliniques** : une contre-indication pouvait être citée sans son titre et sans son signe `>`, une dose inventée ou une phrase en arabe passait le contrôle, et une question hors sujet recevait une réponse. La réponse garde désormais son titre et ses signes, les nombres sont comparés avec leur unité, et l'objet doit couvrir chaque mot porteur de sens de la question.
+- **Fuites de données** : l'export JSON, `/api/citations`, `/api/objects`, la recherche, le sitemap et le JSON-LD pouvaient montrer des citations confidentielles, des médias privés ou des identifiants de brouillons. Une règle unique, `createExposurePolicy`, s'applique à tout ce qui entoure un objet.
+- **Recherche** : classement BM25 réel, accents et requêtes de plusieurs mots pris en compte, index vectoriel sans fragments périmés, reprise après une indexation partielle.
+- **Chargement et CLI** : une faute de frappe dans `visibility` ou `status` bloque la publication au lieu de rendre l'objet public ; `exclude` fonctionne ; les fichiers périmés d'un export précédent sont retirés ; OpenAI n'est appelé qu'avec `--provider openai`.
+- **Stockage SQL** : visibilité respectée, collections, taxonomie et glossaire enregistrés, synchronisation complète et suppression des enregistrements périmés.
+- **Serveur et Next.js** : `405` avec `Allow`, `400` pour une URL mal formée, `nosniff`, pages non publiques en `noindex`.
+- **Dépendances** : `zod` 4 ; `npm audit` : 0 vulnérabilité (3 auparavant).
+
 **Points restants** :
 - Aucun type `any` explicite ne subsiste dans le code source ; `npm run check:any` le vérifie en CI.
+- Le contrôle d'ancrage est lexical : il ne comprend ni la négation ni les synonymes.
+- `draft: true`, `private: true` ou `visible: false` dans un en-tête ne donnent qu'un avertissement : seuls `status` et `visibility` agissent.
+- Le serveur ne limite pas le débit des requêtes ; à faire dans le proxy.

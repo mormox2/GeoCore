@@ -5,6 +5,7 @@ import { filterLlmsPublicObjects } from "./llms-filter.js";
 import { createLlmsOutputId, extractLlmsEntities, extractLlmsCitations, isLlmsPublicObject } from "./llms-utils.js";
 import { formatLlmsMetadataBlock, stringifyLlmsContent, formatLlmsList } from "./llms-formatters.js";
 import { validateLlmsOutput } from "./validate-llms-output.js";
+import { createExposurePolicy } from "../metadata/exposure-policy.js";
 import * as codes from "../validation/validation-codes.js";
 import { readString } from "../internal/read-field.js";
 
@@ -39,6 +40,10 @@ export function generateLlmsFullTxt(input: GenerateLlmsInput): LlmsOutput {
   }
 
   const publicObjects = filterLlmsPublicObjects(input);
+
+  // Related ids are listed by name: leave out the ones the dataset marks as non-public.
+  const policy = createExposurePolicy(input);
+  const isListable = (id: string): boolean => !policy.isNodeWithheld(id);
 
   if (publicObjects.length === 0) {
     diagnostics.push({
@@ -104,7 +109,7 @@ export function generateLlmsFullTxt(input: GenerateLlmsInput): LlmsOutput {
     lines.push("");
 
     // Entities
-    const entities = extractLlmsEntities(obj, meta, input.relationships);
+    const entities = extractLlmsEntities(obj, meta, input.relationships).filter(isListable);
     if (entities.length > 0) {
       lines.push("Entities:");
       lines.push(formatLlmsList(entities));
@@ -112,7 +117,7 @@ export function generateLlmsFullTxt(input: GenerateLlmsInput): LlmsOutput {
     }
 
     // Collections
-    const collections = meta?.collections || [];
+    const collections = (meta?.collections || []).filter(isListable);
     if (collections.length > 0) {
       lines.push("Collections:");
       lines.push(formatLlmsList(collections));
@@ -120,7 +125,7 @@ export function generateLlmsFullTxt(input: GenerateLlmsInput): LlmsOutput {
     }
 
     // Citations
-    const citations = extractLlmsCitations(obj, meta, input.relationships);
+    const citations = extractLlmsCitations(obj, meta, input.relationships).filter(isListable);
     if (citations.length > 0) {
       lines.push("Citations:");
       lines.push(formatLlmsList(citations));

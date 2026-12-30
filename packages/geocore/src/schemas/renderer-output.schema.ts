@@ -18,7 +18,7 @@ export const rendererFormatSchema = z.enum([
 export const rendererOutputSchema = z.object({
   rendererId: z.string().min(1),
   format: rendererFormatSchema,
-  content: z.union([z.string(), z.record(z.any())]),
+  content: z.union([z.string(), z.record(z.string(), z.any())]),
   metadata: z.object({
     generatedAt: z.string().min(1),
     sourceObjectId: z.string().min(1),

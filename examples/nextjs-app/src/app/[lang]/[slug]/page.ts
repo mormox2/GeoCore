@@ -1,3 +1,11 @@
+import type { KnowledgeObject } from "@mormo_mossaab/geocore";
+import {
+  filterMediaForObject,
+  filterPublicMedia,
+  generateJsonLd,
+  getAiContext,
+  isPublicKnowledgeObject,
+} from "@mormo_mossaab/geocore";
 import {
   generateNextMetadata,
   renderJsonLdTag,
@@ -13,13 +21,18 @@ export type PageProps = {
   };
 };
 
+/** Finds the page's object. Drafts and restricted objects are not found, like unknown slugs. */
+function findPublicObject({ lang, slug }: PageProps["params"]): KnowledgeObject | undefined {
+  return appDataset.objects.find(
+    (o) => o.slug === slug && (o.language === lang || !lang) && isPublicKnowledgeObject(o)
+  );
+}
+
 /**
  * Next.js 14+ App Router Server Component metadata generator.
  */
 export async function generateMetadata({ params }: PageProps) {
-  const object = appDataset.objects.find(
-    (o) => o.slug === params.slug && (o.language === params.lang || !params.lang)
-  );
+  const object = findPublicObject(params);
 
   if (!object) return {};
 
@@ -34,29 +47,27 @@ export async function generateMetadata({ params }: PageProps) {
  * Next.js 14+ Page component rendering Knowledge Object with SEO Schema, Citations & Media.
  */
 export default async function KnowledgePage({ params }: PageProps) {
-  const object = appDataset.objects.find(
-    (o) => o.slug === params.slug && (o.language === params.lang || !params.lang)
-  );
+  const object = findPublicObject(params);
+  // The public context only holds active citations and the sources visitors may see.
+  const context = object && getAiContext(appDataset, { objectId: object.id, visibility: "public" }).data;
 
-  if (!object) {
+  if (!object || !context) {
     return {
       status: 404,
       body: "Knowledge Object Not Found",
     };
   }
 
-  // Related citations and media
-  const citations = appDataset.citations.filter((c) => c.targetId === object.id);
-  const mediaList = appDataset.media.filter((m) => m.relatedObjectIds?.includes(object.id));
+  const { citations, sources, metadata } = context;
+  const mediaList = filterPublicMedia(filterMediaForObject(appDataset.media, object.id));
 
-  const jsonLdHtml = renderJsonLdTag({
-    object,
-    siteUrl: "https://rtimidental.tn",
-    schemaType: "MedicalWebPage",
-  });
+  // generateJsonLd describes the page as an Article; its properties are also valid on the
+  // more precise MedicalWebPage type.
+  const { jsonLd } = generateJsonLd({ object, metadata, citations, sources });
+  const jsonLdHtml = renderJsonLdTag({ ...jsonLd, "@type": "MedicalWebPage" });
 
   const citationBadges = citations.map((c) => {
-    const source = appDataset.sources.find((s) => s.id === c.sourceId);
+    const source = sources.find((s) => s.id === c.sourceId);
     return renderCitationBadgeHtml(c, source);
   });
 

@@ -22,7 +22,10 @@ const VALID_VISIBILITIES = new Set(["public", "internal", "private", "hidden"]);
  * Validate a single route entry for structural correctness.
  * Any error or critical issue makes the route non-publishable.
  */
-export function validateRouteEntry(route: RouteEntry): ValidationResult {
+export function validateRouteEntry(
+  route: RouteEntry,
+  mode: "public" | "internal" = "public"
+): ValidationResult {
   const checkedAt = new Date().toISOString();
   const issues: ValidationIssue[] = [];
 
@@ -141,8 +144,10 @@ export function validateRouteEntry(route: RouteEntry): ValidationResult {
     });
   }
 
-  // 10. public route must have public visibility
-  if (route.status === "published" && route.visibility !== "public") {
+  // 10. a published route must be public, except in an internal registry, which may hold the
+  // routes of published objects declared "internal"
+  const mayBeInternal = mode === "internal" && route.visibility === "internal";
+  if (route.status === "published" && route.visibility !== "public" && !mayBeInternal) {
     issues.push({
       id: `${codes.GC_ROUTE_PUBLIC_VISIBILITY_INVALID}_${route.id}`,
       severity: "error",

@@ -20,7 +20,7 @@ export const rawKnowledgeInputSchema = z.object({
   id: z.string().optional(),
   type: rawKnowledgeInputTypeSchema,
   sourcePath: z.string().optional(),
-  content: z.unknown(),
+  content: z.unknown().optional(),
 });
 
 export const collectionItemSchema = z.object({
@@ -48,8 +48,8 @@ export const taxonomyTermSchema = z.object({
   id: z.string().min(1),
   type: z.string().min(1),
   slug: z.string().min(1),
-  label: z.union([z.string().min(1), z.record(z.string())]),
-  description: z.union([z.string().min(1), z.record(z.string())]),
+  label: z.union([z.string().min(1), z.record(z.string(), z.string())]),
+  description: z.union([z.string().min(1), z.record(z.string(), z.string())]),
   status: z.string().min(1),
 });
 

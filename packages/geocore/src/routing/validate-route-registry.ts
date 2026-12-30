@@ -40,7 +40,10 @@ function diagnosticToIssue(diagnostic: RouteDiagnostic, index: number): Validati
  *
  * Any error or critical issue makes the registry non-publishable; warnings do not.
  */
-export function validateRouteRegistry(registry: RouteRegistry): ValidationResult {
+export function validateRouteRegistry(
+  registry: RouteRegistry,
+  mode: "public" | "internal" = "public"
+): ValidationResult {
   const checkedAt = new Date().toISOString();
   const issues: ValidationIssue[] = [];
 
@@ -107,7 +110,7 @@ export function validateRouteRegistry(registry: RouteRegistry): ValidationResult
   // 5. per-route validation
   if (Array.isArray(registry.routes)) {
     for (const route of registry.routes) {
-      const routeResult = validateRouteEntry(route);
+      const routeResult = validateRouteEntry(route, mode);
       issues.push(...routeResult.issues);
     }
 

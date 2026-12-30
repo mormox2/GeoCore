@@ -7,6 +7,7 @@ import {
   getAiContext,
   createNotFoundResponse,
 } from "@mormo_mossaab/geocore";
+import { badRequest, MAX_QUERY_LENGTH } from "./bad-request.js";
 
 export type NextRouteHandlerOptions = {
   siteUrl?: string;
@@ -91,15 +92,24 @@ export function handleSitemapXml(
 }
 
 /**
- * JSON API Route Handler for full-text search.
+ * JSON API Route Handler for full-text search. Answers 400 when `query` is missing, blank or
+ * longer than 500 characters, or when `limit` is not a non-negative integer.
  */
 export function handleSearchApi(
   dataset: KnowledgeDataset,
-  query: string,
+  query: string | null | undefined,
   options: { limit?: number; language?: string } = {}
 ): Response {
+  const question = query?.trim();
+  if (!question || question.length > MAX_QUERY_LENGTH) {
+    return badRequest(`Query parameter 'q' is required (max ${MAX_QUERY_LENGTH} characters).`);
+  }
+  if (options.limit !== undefined && (!Number.isSafeInteger(options.limit) || options.limit < 0)) {
+    return badRequest("Query parameter 'limit' must be a non-negative integer.");
+  }
+
   const result = searchKnowledge(dataset, {
-    query,
+    query: question,
     limit: options.limit,
     language: options.language,
     visibility: "public",

@@ -17,7 +17,7 @@ Usage:
   geocore export                        Generate static markdown, schema, sitemap & llms.txt
   geocore inspect                       Inspect graph connectivity, orphans & metrics
   geocore serve                         Start standalone HTTP REST API server with OpenAPI & hybrid search
-  geocore vectorize                     Index repository into dense semantic vectors
+  geocore vectorize                     Compute semantic vectors and report statistics (the index is not saved)
   geocore studio                        Launch interactive Visual Studio web interface
 
 Options:
@@ -29,22 +29,25 @@ Options:
   --mode <public|internal>              Validation & export visibility mode
   --port <number>                       Port for serve (default: 3000) or studio (default: 4200)
   --host <string>                       Host for serve or studio (default: 127.0.0.1)
-  --dim <number>                        Embedding dimension for vectorize (default: 64)
-  --api-key <key>                       API key for authentication or OpenAI embeddings
+  --provider <local|openai>             Embeddings for vectorize (default: local; openai sends the public
+                                        content to the paid OpenAI API)
+  --dim <number>                        Embedding dimension for vectorize (default: 64 local, 1536 openai)
+  --api-key <key>                       API key required by serve, or OpenAI key for vectorize --provider openai
+                                        (default for openai: the OPENAI_API_KEY environment variable)
   --json                                Output results in structured JSON format
   --force                               Force export/overwrite even if warnings exist
   --fail-fast                           Stop validation pipeline at first error
   --help, -h                            Show this help message`;
 
 export async function runCli(argv: string[]): Promise<number> {
-  const parsed = parseArgs(argv);
-
-  if (parsed.flags.help || parsed.command === "help" || (argv.length === 1 && (argv[0] === "--help" || argv[0] === "-h"))) {
-    console.log(HELP_TEXT);
-    return EXIT_CODES.SUCCESS;
-  }
-
   try {
+    const parsed = parseArgs(argv);
+
+    if (parsed.flags.help || parsed.command === "help") {
+      console.log(HELP_TEXT);
+      return EXIT_CODES.SUCCESS;
+    }
+
     if (parsed.unknownArgs.length > 0 && !parsed.command) {
       throw new CliError("COMMAND_ERROR", `Unknown command or flag: ${parsed.unknownArgs[0]}`);
     }
@@ -104,6 +107,7 @@ export async function runCli(argv: string[]): Promise<number> {
       await vectorizeCommand({
         config: parsed.flags.config,
         knowledgeDir: parsed.flags.knowledgeDir,
+        provider: parsed.flags.provider,
         dim: parsed.flags.dim,
         apiKey: parsed.flags.apiKey,
         json: parsed.flags.json,

@@ -5,6 +5,9 @@ import type {
   KnowledgeSource,
   MediaAsset,
   KnowledgeRelationship,
+  KnowledgeCollection,
+  TaxonomyTerm,
+  GlossaryEntry,
   KnowledgeDataset,
 } from "@mormo_mossaab/geocore";
 import type {
@@ -14,6 +17,7 @@ import type {
   CitationQueryFilter,
   MediaAssetQueryFilter,
 } from "../repository/repository-interface.js";
+import { matchesMediaContent, matchesObjectContent, paginate, sortById } from "../repository/query-filters.js";
 
 /**
  * In-Memory indexed implementation of KnowledgeRepository.
@@ -25,6 +29,9 @@ export class MemoryKnowledgeRepository implements KnowledgeRepository {
   private sources = new Map<string, KnowledgeSource>();
   private media = new Map<string, MediaAsset>();
   private relationships = new Map<string, KnowledgeRelationship>();
+  private collections = new Map<string, KnowledgeCollection>();
+  private taxonomyTerms = new Map<string, TaxonomyTerm>();
+  private glossaryEntries = new Map<string, GlossaryEntry>();
 
   constructor(initialDataset?: KnowledgeDataset) {
     if (initialDataset) {
@@ -39,6 +46,9 @@ export class MemoryKnowledgeRepository implements KnowledgeRepository {
     for (const s of dataset.sources || []) this.sources.set(s.id, s);
     for (const m of dataset.media || []) this.media.set(m.id, m);
     for (const r of dataset.relationships || []) this.relationships.set(r.id, r);
+    for (const c of dataset.collections || []) this.collections.set(c.id, c);
+    for (const t of dataset.taxonomyTerms || []) this.taxonomyTerms.set(t.id, t);
+    for (const g of dataset.glossaryEntries || []) this.glossaryEntries.set(g.id, g);
   }
 
   // Objects
@@ -47,7 +57,7 @@ export class MemoryKnowledgeRepository implements KnowledgeRepository {
   }
 
   async listObjects(filter?: ObjectQueryFilter): Promise<KnowledgeObject[]> {
-    let list = Array.from(this.objects.values());
+    let list = sortById(this.objects.values()).filter((o) => matchesObjectContent(o, filter));
 
     if (filter?.status) {
       list = list.filter((o) => o.status === filter.status);
@@ -55,18 +65,8 @@ export class MemoryKnowledgeRepository implements KnowledgeRepository {
     if (filter?.language) {
       list = list.filter((o) => o.language === filter.language);
     }
-    if (filter?.tags && filter.tags.length > 0) {
-      list = list.filter((o) => filter.tags!.some((t) => o.tags?.includes(t)));
-    }
 
-    if (filter?.offset) {
-      list = list.slice(filter.offset);
-    }
-    if (filter?.limit) {
-      list = list.slice(0, filter.limit);
-    }
-
-    return list;
+    return paginate(list, filter);
   }
 
   async saveObject(object: KnowledgeObject): Promise<void> {
@@ -83,7 +83,7 @@ export class MemoryKnowledgeRepository implements KnowledgeRepository {
   }
 
   async listEntities(filter?: EntityQueryFilter): Promise<KnowledgeEntity[]> {
-    let list = Array.from(this.entities.values());
+    let list = sortById(this.entities.values());
     if (filter?.type) {
       list = list.filter((e) => e.type === filter.type);
     }
@@ -93,10 +93,7 @@ export class MemoryKnowledgeRepository implements KnowledgeRepository {
     if (filter?.status) {
       list = list.filter((e) => e.status === filter.status);
     }
-    if (filter?.limit) {
-      list = list.slice(0, filter.limit);
-    }
-    return list;
+    return paginate(list, { limit: filter?.limit });
   }
 
   async saveEntity(entity: KnowledgeEntity): Promise<void> {
@@ -113,7 +110,7 @@ export class MemoryKnowledgeRepository implements KnowledgeRepository {
   }
 
   async listCitations(filter?: CitationQueryFilter): Promise<KnowledgeCitation[]> {
-    let list = Array.from(this.citations.values());
+    let list = sortById(this.citations.values());
     if (filter?.targetId) {
       list = list.filter((c) => c.targetId === filter.targetId);
     }
@@ -142,7 +139,7 @@ export class MemoryKnowledgeRepository implements KnowledgeRepository {
   }
 
   async listSources(): Promise<KnowledgeSource[]> {
-    return Array.from(this.sources.values());
+    return sortById(this.sources.values());
   }
 
   async saveSource(source: KnowledgeSource): Promise<void> {
@@ -159,7 +156,7 @@ export class MemoryKnowledgeRepository implements KnowledgeRepository {
   }
 
   async listMedia(filter?: MediaAssetQueryFilter): Promise<MediaAsset[]> {
-    let list = Array.from(this.media.values());
+    let list = sortById(this.media.values()).filter((m) => matchesMediaContent(m, filter));
     if (filter?.type) {
       list = list.filter((m) => m.type === filter.type);
     }
@@ -168,9 +165,6 @@ export class MemoryKnowledgeRepository implements KnowledgeRepository {
     }
     if (filter?.visibility) {
       list = list.filter((m) => m.visibility === filter.visibility);
-    }
-    if (filter?.relatedObjectId) {
-      list = list.filter((m) => m.relatedObjectIds?.includes(filter.relatedObjectId!));
     }
     return list;
   }
@@ -185,7 +179,7 @@ export class MemoryKnowledgeRepository implements KnowledgeRepository {
 
   // Relationships
   async getRelationships(nodeId?: string): Promise<KnowledgeRelationship[]> {
-    const list = Array.from(this.relationships.values());
+    const list = sortById(this.relationships.values());
     if (!nodeId) return list;
     return list.filter((r) => r.sourceId === nodeId || r.targetId === nodeId);
   }
@@ -196,6 +190,55 @@ export class MemoryKnowledgeRepository implements KnowledgeRepository {
 
   async deleteRelationship(id: string): Promise<boolean> {
     return this.relationships.delete(id);
+  }
+
+  // Collections, Taxonomy & Glossary
+  async getCollection(id: string): Promise<KnowledgeCollection | null> {
+    return this.collections.get(id) ?? null;
+  }
+
+  async listCollections(): Promise<KnowledgeCollection[]> {
+    return sortById(this.collections.values());
+  }
+
+  async saveCollection(collection: KnowledgeCollection): Promise<void> {
+    this.collections.set(collection.id, collection);
+  }
+
+  async deleteCollection(id: string): Promise<boolean> {
+    return this.collections.delete(id);
+  }
+
+  async getTaxonomyTerm(id: string): Promise<TaxonomyTerm | null> {
+    return this.taxonomyTerms.get(id) ?? null;
+  }
+
+  async listTaxonomyTerms(): Promise<TaxonomyTerm[]> {
+    return sortById(this.taxonomyTerms.values());
+  }
+
+  async saveTaxonomyTerm(term: TaxonomyTerm): Promise<void> {
+    this.taxonomyTerms.set(term.id, term);
+  }
+
+  async deleteTaxonomyTerm(id: string): Promise<boolean> {
+    return this.taxonomyTerms.delete(id);
+  }
+
+  async getGlossaryEntry(id: string): Promise<GlossaryEntry | null> {
+    return this.glossaryEntries.get(id) ?? null;
+  }
+
+  async listGlossaryEntries(): Promise<GlossaryEntry[]> {
+    return sortById(this.glossaryEntries.values());
+  }
+
+  async saveGlossaryEntry(entry: GlossaryEntry): Promise<void> {
+    this.glossaryEntries.set(entry.id, entry);
+  }
+
+  async deleteGlossaryEntry(id: string): Promise<boolean> {
+    return this.glossaryEntries.delete(id);
   }
 
   // Import / Export
@@ -214,9 +257,9 @@ export class MemoryKnowledgeRepository implements KnowledgeRepository {
       objects: Array.from(this.objects.values()),
       entities: Array.from(this.entities.values()),
       relationships: Array.from(this.relationships.values()),
-      collections: [],
-      taxonomyTerms: [],
-      glossaryEntries: [],
+      collections: Array.from(this.collections.values()),
+      taxonomyTerms: Array.from(this.taxonomyTerms.values()),
+      glossaryEntries: Array.from(this.glossaryEntries.values()),
       sources: Array.from(this.sources.values()),
       citations: Array.from(this.citations.values()),
       media: Array.from(this.media.values()),

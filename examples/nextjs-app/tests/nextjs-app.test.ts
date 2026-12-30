@@ -1,9 +1,10 @@
-import { describe, it, expect } from "vitest";
+import { afterEach, describe, it, expect } from "vitest";
 import { generateMetadata, default as KnowledgePage } from "../src/app/[lang]/[slug]/page.js";
 import { GET } from "../src/app/api/geocore/[...route]/route.js";
 import { POST as ChatPost } from "../src/app/api/chat/route.js";
 import { formatChatWidgetResponse } from "../src/components/chat-widget.js";
 import { fetchWidgetAnswer } from "@mormo_mossaab/geocore";
+import { appDataset } from "../src/data/dataset.js";
 import { default as RootLayout, renderRootLayoutHtml, getVercelAnalyticsSnippet } from "../src/app/layout.js";
 
 describe("Next.js 14+ App Router Reference Application", () => {
@@ -40,6 +41,86 @@ describe("Next.js 14+ App Router Reference Application", () => {
         params: { lang: "fr", slug: "unknown-slug-xyz" },
       });
       expect(pageResult.status).toBe(404);
+    });
+  });
+
+  describe("Knowledge Page visibility", () => {
+    const lang = "fr";
+    const published = appDataset.objects[0];
+    const original = { ...appDataset };
+    afterEach(() => {
+      Object.assign(appDataset, original);
+    });
+
+    it("answers non-public objects exactly like missing ones", async () => {
+      const missing = { params: { lang, slug: "unknown-slug-xyz" } };
+      const missingPage = await KnowledgePage(missing);
+      const missingMetadata = await generateMetadata(missing);
+
+      const restricted = [
+        { status: "draft" as const },
+        { status: "archived" as const },
+        { visibility: "internal" as const },
+        { visibility: "private" as const },
+        { visibility: "hidden" as const },
+      ];
+      for (const overrides of restricted) {
+        appDataset.objects = [{ ...published, id: "ko_restricted", slug: "restricted", ...overrides }];
+        const params = { lang, slug: "restricted" };
+        expect(await KnowledgePage({ params })).toEqual(missingPage);
+        expect(await generateMetadata({ params })).toEqual(missingMetadata);
+      }
+    });
+
+    it("serves the public object when a draft shares its slug", async () => {
+      appDataset.objects = [{ ...published, id: "ko_draft", title: "Brouillon", status: "draft" }, published];
+      const params = { lang, slug: published.slug };
+      expect((await KnowledgePage({ params })).title).toBe(published.title);
+      expect((await generateMetadata({ params })).title).toBe(published.title);
+    });
+
+    it("shows only active citations, public sources and public media", async () => {
+      const [citation] = original.citations;
+      const [source] = original.sources;
+      const [media] = original.media;
+      appDataset.sources = [
+        source,
+        { ...source, id: "src_private", title: "SECRET source privée", visibility: "private" },
+        { ...source, id: "src_internal", title: "SECRET source interne", visibility: "internal" },
+      ];
+      appDataset.citations = [
+        citation,
+        { ...citation, id: "cit_draft", status: "draft" },
+        { ...citation, id: "cit_removed", status: "removed" },
+        { ...citation, id: "cit_private", sourceId: "src_private", url: "https://secret.example/1" },
+        { ...citation, id: "cit_internal", sourceId: "src_internal", url: "https://secret.example/2" },
+      ];
+      appDataset.media = [
+        media,
+        { ...media, id: "med_draft", title: "SECRET média", altText: "SECRET média", status: "draft" },
+        { ...media, id: "med_private", title: "SECRET média", altText: "SECRET média", visibility: "private" },
+      ];
+
+      const page = await KnowledgePage({ params: { lang, slug: published.slug } });
+      expect(page.citationBadges).toHaveLength(1);
+      expect(page.mediaViews).toHaveLength(1);
+      expect(JSON.stringify(page)).not.toMatch(/SECRET|secret\.example/);
+    });
+
+    it("embeds a Schema.org document, not the raw knowledge object", async () => {
+      const page = await KnowledgePage({ params: { lang, slug: published.slug } });
+      const jsonLd = JSON.parse(page.jsonLdHtml!.replace(/^<script[^>]*>/, "").replace(/<\/script>$/, ""));
+      expect(jsonLd).toMatchObject({
+        "@context": "https://schema.org",
+        "@type": "MedicalWebPage",
+        headline: published.title,
+        citation: [{
+          "@type": "CreativeWork",
+          name: "World Health Organization (WHO) — Oral Health Programme",
+          url: "https://www.who.int/news-room/fact-sheets/detail/oral-health",
+        }],
+      });
+      for (const key of ["object", "id", "status", "version", "body", "siteUrl"]) expect(jsonLd).not.toHaveProperty(key);
     });
   });
 

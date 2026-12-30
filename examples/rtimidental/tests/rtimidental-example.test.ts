@@ -253,8 +253,8 @@ describe("RTimi Dental GeoCore Integration Example Tests", () => {
       const schemaObj = typeof detartrageSchema === "string" ? JSON.parse(detartrageSchema) : detartrageSchema;
       expect(schemaObj["@context"]).toBe("https://schema.org");
       expect(schemaObj["@type"]).toBe("Article");
-      expect(schemaObj["author"]["@type"]).toBe("Person");
-      expect(schemaObj["author"]["name"]).toBe("author_dr_mossaab_rtimi");
+      // The dataset has no entity for the author id, and a raw id is never published as a name.
+      expect(schemaObj["author"]).toBeUndefined();
 
       // Verify disclaimer sentence in generated Markdown
       const detartrageMd = bundle.assets.find(a => a.path === "fr/detartrage-abime-t-il-les-dents.md")?.content as string;

@@ -3,17 +3,12 @@
   "@type": "Article",
   "headline": "Rôle chauffeur",
   "description": "Comprendre le rôle chauffeur et ses limites dans Dawajin Pro.",
-  "author": {
-    "@type": "Person",
-    "name": "author_dawajin_team"
-  },
   "dateCreated": "2026-06-27T17:22:08Z",
   "dateModified": "2026-06-27T17:22:08Z",
   "citation": [
-    "citation_customer_balance_product_review",
-    "citation_delivery_product_review",
-    "citation_stock_product_review",
-    "citation_driver_product_review",
-    "citation_konnect_preproduction_review"
+    {
+      "@type": "CreativeWork",
+      "name": "Dawajin Pro product documentation review"
+    }
   ]
 }

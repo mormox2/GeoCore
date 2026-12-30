@@ -7,11 +7,13 @@ import {
   createNotFoundResponse,
   createForbiddenResponse,
 } from "./api-response.js";
+import { createExposurePolicy } from "../metadata/exposure-policy.js";
 import { isNeverExposedObject, isPublicKnowledgeObject } from "../metadata/object-visibility.js";
 
 /**
  * Returns a single Knowledge Object by ID, respecting visibility rules.
- * Public API must only expose published objects.
+ * Public API must only expose published objects. References to items the caller may not see
+ * are left out of the object.
  */
 export function getKnowledgeObject(
   dataset: KnowledgeDataset,
@@ -37,7 +39,7 @@ export function getKnowledgeObject(
     }
   }
 
-  return createApiResponse(object, { visibility });
+  return createApiResponse(createExposurePolicy(dataset, visibility).exposeObject(object), { visibility });
 }
 
 /**
@@ -76,5 +78,6 @@ export function listKnowledgeObjects(
     objects = objects.slice(0, request.limit);
   }
 
-  return createApiListResponse(objects, { visibility, total });
+  const { exposeObject } = createExposurePolicy(dataset, visibility);
+  return createApiListResponse(objects.map(exposeObject), { visibility, total });
 }

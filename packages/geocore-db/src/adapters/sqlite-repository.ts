@@ -6,6 +6,9 @@ import type {
   KnowledgeSource,
   MediaAsset,
   KnowledgeRelationship,
+  KnowledgeCollection,
+  TaxonomyTerm,
+  GlossaryEntry,
   KnowledgeDataset,
 } from "@mormo_mossaab/geocore";
 import type {
@@ -15,6 +18,13 @@ import type {
   CitationQueryFilter,
   MediaAssetQueryFilter,
 } from "../repository/repository-interface.js";
+import {
+  hasObjectContentFilter,
+  matchesMediaContent,
+  matchesObjectContent,
+  paginate,
+  toPageBound,
+} from "../repository/query-filters.js";
 
 /**
  * SQL Schema definition for GeoCore database engines (PostgreSQL / SQLite).
@@ -98,6 +108,30 @@ CREATE TABLE IF NOT EXISTS geocore_relationships (
   updated_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS geocore_collections (
+  id TEXT PRIMARY KEY,
+  status TEXT,
+  data_json TEXT NOT NULL,
+  created_at TEXT,
+  updated_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS geocore_taxonomy_terms (
+  id TEXT PRIMARY KEY,
+  status TEXT,
+  data_json TEXT NOT NULL,
+  created_at TEXT,
+  updated_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS geocore_glossary_entries (
+  id TEXT PRIMARY KEY,
+  status TEXT,
+  data_json TEXT NOT NULL,
+  created_at TEXT,
+  updated_at TEXT
+);
+
 CREATE INDEX IF NOT EXISTS idx_objects_status ON geocore_objects(status);
 CREATE INDEX IF NOT EXISTS idx_objects_language ON geocore_objects(language);
 CREATE INDEX IF NOT EXISTS idx_citations_target ON geocore_citations(target_id);
@@ -114,7 +148,11 @@ const ADDED_COLUMNS: Array<{ table: string; column: string }> = [
   { table: "geocore_relationships", column: "data_json" },
 ];
 
+/** SQLSTATE duplicate_column. PostgreSQL messages are translated (lc_messages), codes are not. */
+const PG_DUPLICATE_COLUMN = "42701";
+
 function isDuplicateColumnError(err: unknown): boolean {
+  if (typeof err === "object" && err !== null && "code" in err && err.code === PG_DUPLICATE_COLUMN) return true;
   const message = err instanceof Error ? err.message : String(err);
   return /duplicate column|already exists/i.test(message);
 }
@@ -161,6 +199,9 @@ type RelationshipRow = {
   created_at: string;
   updated_at: string;
 };
+
+/** Tables that only hold the record as JSON next to a few informative columns. */
+type JsonTable = "geocore_collections" | "geocore_taxonomy_terms" | "geocore_glossary_entries";
 
 /** Tables whose rows carry the complete record as JSON (citations, sources, media). */
 type DataJsonRow = { data_json: string | null };
@@ -216,8 +257,9 @@ function buildUpsert(table: string, columns: string[]): string {
 
 export type SqlRepositoryOptions = {
   /**
-   * Bind parameter style expected by the driver: "sqlite" keeps `?` (SQLite, MySQL),
-   * "postgres" rewrites them to `$1, $2, …` (pg, PGlite). Defaults to "sqlite".
+   * Bind parameter style expected by the driver: "sqlite" keeps `?` (SQLite), "postgres"
+   * rewrites them to `$1, $2, …` (pg, PGlite). Defaults to "sqlite". MySQL is not supported:
+   * it has no `INSERT … ON CONFLICT`, which every write uses.
    */
   placeholders?: "sqlite" | "postgres";
 };
@@ -226,6 +268,21 @@ export interface SqlDatabaseDriver {
   exec(sql: string): Promise<void>;
   query<T = Record<string, unknown>>(sql: string, params?: SqlParam[]): Promise<T[]>;
   run(sql: string, params?: SqlParam[]): Promise<{ changes: number }>;
+  /**
+   * Optional. Runs `work` in one database transaction: commit when it resolves, roll back and
+   * rethrow when it rejects. Every statement of `work` must go through the driver it receives,
+   * bound to a single connection. When present, imports and syncs are atomic.
+   */
+  transaction?<T>(work: (driver: SqlDatabaseDriver) => Promise<T>): Promise<T>;
+}
+
+/** Hides `transaction`: single-connection drivers pass themselves, and transactions do not nest. */
+function insideTransaction(driver: SqlDatabaseDriver): SqlDatabaseDriver {
+  return {
+    exec: (sql) => driver.exec(sql),
+    query: (sql, params) => driver.query(sql, params),
+    run: (sql, params) => driver.run(sql, params),
+  };
 }
 
 /**
@@ -235,9 +292,20 @@ export class SqlKnowledgeRepository implements KnowledgeRepository {
   private driver: SqlDatabaseDriver;
   private placeholders: "sqlite" | "postgres";
 
+  /** Defined only when the driver has `transaction`, so its presence means atomic writes. */
+  readonly transaction?: KnowledgeRepository["transaction"];
+
   constructor(driver: SqlDatabaseDriver, options: SqlRepositoryOptions = {}) {
     this.driver = driver;
     this.placeholders = options.placeholders ?? "sqlite";
+    if (driver.transaction) {
+      this.transaction = (work) => driver.transaction!((tx) => work(new SqlKnowledgeRepository(insideTransaction(tx), options)));
+    }
+  }
+
+  /** Orders by id in byte order, whatever the collation of a PostgreSQL database. */
+  private get orderById(): string {
+    return this.placeholders === "postgres" ? ' ORDER BY id COLLATE "C"' : " ORDER BY id";
   }
 
   /** Our statements never contain a literal `?`, so every `?` is a bind parameter. */
@@ -258,12 +326,56 @@ export class SqlKnowledgeRepository implements KnowledgeRepository {
   async init(): Promise<void> {
     await this.driver.exec(GEOCORE_SQL_SCHEMA);
     for (const { table, column } of ADDED_COLUMNS) {
+      if (await this.hasColumn(table, column)) continue;
       try {
         await this.driver.exec(`ALTER TABLE ${table} ADD COLUMN ${column} TEXT`);
       } catch (err) {
+        // Another process may have added the column since the check.
         if (!isDuplicateColumnError(err)) throw err;
       }
     }
+  }
+
+  /**
+   * Selecting the column is the only check that works on every engine without reading its
+   * catalog. Any other cause of failure shows up again in the ALTER TABLE that follows.
+   */
+  private async hasColumn(table: string, column: string): Promise<boolean> {
+    try {
+      await this.query(`SELECT ${column} FROM ${table} WHERE 1=0`);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  // Tables holding whole records as JSON
+  private async getRecord<T>(table: JsonTable, id: string): Promise<T | null> {
+    const rows = await this.query<{ data_json: string }>(`SELECT data_json FROM ${table} WHERE id = ? LIMIT 1`, [id]);
+    return rows.length > 0 ? (JSON.parse(rows[0].data_json) as T) : null;
+  }
+
+  private async listRecords<T>(table: JsonTable): Promise<T[]> {
+    const rows = await this.query<{ data_json: string }>(`SELECT data_json FROM ${table}${this.orderById}`);
+    return rows.map((r) => JSON.parse(r.data_json) as T);
+  }
+
+  private async saveRecord(
+    table: JsonTable,
+    record: { id: string; status?: string; createdAt?: string; updatedAt?: string }
+  ): Promise<void> {
+    await this.run(buildUpsert(table, ["id", "status", "data_json", "created_at", "updated_at"]), [
+      record.id,
+      record.status ?? null,
+      JSON.stringify(record),
+      record.createdAt ?? null,
+      record.updatedAt ?? null,
+    ]);
+  }
+
+  private async deleteRecord(table: JsonTable, id: string): Promise<boolean> {
+    const res = await this.run(`DELETE FROM ${table} WHERE id = ?`, [id]);
+    return res.changes > 0;
   }
 
   // Objects
@@ -288,21 +400,21 @@ export class SqlKnowledgeRepository implements KnowledgeRepository {
       sql += " AND language = ?";
       params.push(filter.language);
     }
-    sql += " ORDER BY id";
-    if (filter?.limit) {
-      sql += " LIMIT ?";
-      params.push(filter.limit);
-      if (filter?.offset) {
-        sql += " OFFSET ?";
-        params.push(filter.offset);
-      }
+    sql += this.orderById;
+
+    // Visibility and tags live in the JSON record: with them, page after filtering here.
+    const limit = toPageBound(filter?.limit);
+    if (hasObjectContentFilter(filter) || limit === undefined) {
+      const rows = await this.query<ObjectRow>(sql, params);
+      return paginate(rows.map(rowToObject).filter((o) => matchesObjectContent(o, filter)), filter);
     }
 
-    const rows = await this.query<ObjectRow>(sql, params);
-    // OFFSET without LIMIT is not portable across SQL dialects, so apply it here.
-    const pageRows = !filter?.limit && filter?.offset ? rows.slice(filter.offset) : rows;
-    return pageRows.map(rowToObject);
-
+    const rows = await this.query<ObjectRow>(`${sql} LIMIT ? OFFSET ?`, [
+      ...params,
+      limit,
+      toPageBound(filter?.offset) ?? 0,
+    ]);
+    return rows.map(rowToObject);
   }
 
   async saveObject(object: KnowledgeObject): Promise<void> {
@@ -369,6 +481,12 @@ export class SqlKnowledgeRepository implements KnowledgeRepository {
       sql += " AND status = ?";
       params.push(filter.status);
     }
+    sql += this.orderById;
+    const limit = toPageBound(filter?.limit);
+    if (limit !== undefined) {
+      sql += " LIMIT ?";
+      params.push(limit);
+    }
     const rows = await this.query<EntityRow>(sql, params);
     return rows.map((r) => ({
       id: r.id,
@@ -424,6 +542,15 @@ export class SqlKnowledgeRepository implements KnowledgeRepository {
       sql += " AND source_id = ?";
       params.push(filter.sourceId);
     }
+    if (filter?.purpose) {
+      sql += " AND purpose = ?";
+      params.push(filter.purpose);
+    }
+    if (filter?.status) {
+      sql += " AND status = ?";
+      params.push(filter.status);
+    }
+    sql += this.orderById;
     const rows = await this.query<DataJsonRow>(sql, params);
     return rows.map((r) => (r.data_json ? JSON.parse(r.data_json) : null)).filter(Boolean);
   }
@@ -459,7 +586,7 @@ export class SqlKnowledgeRepository implements KnowledgeRepository {
   }
 
   async listSources(): Promise<KnowledgeSource[]> {
-    const rows = await this.query<DataJsonRow>("SELECT * FROM geocore_sources");
+    const rows = await this.query<DataJsonRow>(`SELECT * FROM geocore_sources${this.orderById}`);
     return rows.map((r) => (r.data_json ? JSON.parse(r.data_json) : null)).filter(Boolean);
   }
 
@@ -503,8 +630,15 @@ export class SqlKnowledgeRepository implements KnowledgeRepository {
       sql += " AND visibility = ?";
       params.push(filter.visibility);
     }
+    if (filter?.status) {
+      sql += " AND status = ?";
+      params.push(filter.status);
+    }
+    sql += this.orderById;
     const rows = await this.query<DataJsonRow>(sql, params);
-    return rows.map((r) => (r.data_json ? JSON.parse(r.data_json) : null)).filter(Boolean);
+    return rows
+      .map((r) => (r.data_json ? JSON.parse(r.data_json) : null))
+      .filter((m) => m && matchesMediaContent(m, filter));
   }
 
   async saveMedia(media: MediaAsset): Promise<void> {
@@ -537,9 +671,9 @@ export class SqlKnowledgeRepository implements KnowledgeRepository {
       sql += " WHERE source_id = ? OR target_id = ?";
       params.push(nodeId, nodeId);
     }
+    sql += this.orderById;
     const rows = await this.query<RelationshipRow>(sql, params);
     return rows.map(rowToRelationship);
-
   }
 
   async saveRelationship(relationship: KnowledgeRelationship): Promise<void> {
@@ -563,14 +697,68 @@ export class SqlKnowledgeRepository implements KnowledgeRepository {
     return res.changes > 0;
   }
 
+  // Collections, Taxonomy & Glossary
+  async getCollection(id: string): Promise<KnowledgeCollection | null> {
+    return this.getRecord<KnowledgeCollection>("geocore_collections", id);
+  }
+
+  async listCollections(): Promise<KnowledgeCollection[]> {
+    return this.listRecords<KnowledgeCollection>("geocore_collections");
+  }
+
+  async saveCollection(collection: KnowledgeCollection): Promise<void> {
+    await this.saveRecord("geocore_collections", collection);
+  }
+
+  async deleteCollection(id: string): Promise<boolean> {
+    return this.deleteRecord("geocore_collections", id);
+  }
+
+  async getTaxonomyTerm(id: string): Promise<TaxonomyTerm | null> {
+    return this.getRecord<TaxonomyTerm>("geocore_taxonomy_terms", id);
+  }
+
+  async listTaxonomyTerms(): Promise<TaxonomyTerm[]> {
+    return this.listRecords<TaxonomyTerm>("geocore_taxonomy_terms");
+  }
+
+  async saveTaxonomyTerm(term: TaxonomyTerm): Promise<void> {
+    await this.saveRecord("geocore_taxonomy_terms", term);
+  }
+
+  async deleteTaxonomyTerm(id: string): Promise<boolean> {
+    return this.deleteRecord("geocore_taxonomy_terms", id);
+  }
+
+  async getGlossaryEntry(id: string): Promise<GlossaryEntry | null> {
+    return this.getRecord<GlossaryEntry>("geocore_glossary_entries", id);
+  }
+
+  async listGlossaryEntries(): Promise<GlossaryEntry[]> {
+    return this.listRecords<GlossaryEntry>("geocore_glossary_entries");
+  }
+
+  async saveGlossaryEntry(entry: GlossaryEntry): Promise<void> {
+    await this.saveRecord("geocore_glossary_entries", entry);
+  }
+
+  async deleteGlossaryEntry(id: string): Promise<boolean> {
+    return this.deleteRecord("geocore_glossary_entries", id);
+  }
+
   // Import / Export
   async importDataset(dataset: KnowledgeDataset): Promise<{ importedObjects: number; importedEntities: number }> {
+    if (this.transaction) return this.transaction((tx) => tx.importDataset(dataset));
+
     for (const o of dataset.objects || []) await this.saveObject(o);
     for (const e of dataset.entities || []) await this.saveEntity(e);
     for (const c of dataset.citations || []) await this.saveCitation(c);
     for (const s of dataset.sources || []) await this.saveSource(s);
     for (const m of dataset.media || []) await this.saveMedia(m);
     for (const r of dataset.relationships || []) await this.saveRelationship(r);
+    for (const c of dataset.collections || []) await this.saveCollection(c);
+    for (const t of dataset.taxonomyTerms || []) await this.saveTaxonomyTerm(t);
+    for (const g of dataset.glossaryEntries || []) await this.saveGlossaryEntry(g);
 
     return {
       importedObjects: dataset.objects?.length || 0,
@@ -579,13 +767,18 @@ export class SqlKnowledgeRepository implements KnowledgeRepository {
   }
 
   async exportDataset(id: string, name = "Exported SQL Dataset"): Promise<KnowledgeDataset> {
-    const [objects, entities, relationships, sources, citations, media] = await Promise.all([
+    const [
+      objects, entities, relationships, sources, citations, media, collections, taxonomyTerms, glossaryEntries,
+    ] = await Promise.all([
       this.listObjects(),
       this.listEntities(),
       this.getRelationships(),
       this.listSources(),
       this.listCitations(),
       this.listMedia(),
+      this.listCollections(),
+      this.listTaxonomyTerms(),
+      this.listGlossaryEntries(),
     ]);
 
     return {
@@ -594,9 +787,9 @@ export class SqlKnowledgeRepository implements KnowledgeRepository {
       objects,
       entities,
       relationships,
-      collections: [],
-      taxonomyTerms: [],
-      glossaryEntries: [],
+      collections,
+      taxonomyTerms,
+      glossaryEntries,
       sources,
       citations,
       media,

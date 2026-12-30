@@ -18,6 +18,8 @@ import {
   generateSitemap,
   runValidationPipeline,
   createNotFoundResponse,
+  isNeverExposedObject,
+  isPublicKnowledgeObject,
 } from "@mormo_mossaab/geocore";
 import { buildPromptContext } from "@mormo_mossaab/geocore-ai";
 import {
@@ -74,11 +76,73 @@ function sendApiResult(res: ServerResponse, result: { status: string }, id: stri
   return sendJson(res, 404, result.status === "not-found" ? result : createNotFoundResponse(id, visibility));
 }
 
-function sendBadParam(res: ServerResponse, name: string): void {
-  sendJson(res, 400, { status: "error", error: `Query parameter '${name}' must be a non-negative integer.` });
+function sendBadRequest(res: ServerResponse, error: string): void {
+  sendJson(res, 400, { status: "error", error });
 }
 
-const MAX_ANSWER_QUERY_LENGTH = 500;
+function sendBadParam(res: ServerResponse, name: string): void {
+  sendBadRequest(res, `Query parameter '${name}' must be a non-negative integer.`);
+}
+
+const MAX_QUERY_LENGTH = 500;
+
+/**
+ * Reads the search text from `?q=` (or its alias `?query=`). Answers 400 and returns null
+ * when it is missing, blank or too long.
+ */
+function readSearchQuery(res: ServerResponse, query: URLSearchParams): string | null {
+  const q = (query.get("q") || query.get("query") || "").trim();
+  if (!q) {
+    sendBadRequest(res, "Query parameter 'q' is required.");
+    return null;
+  }
+  if (q.length > MAX_QUERY_LENGTH) {
+    sendBadRequest(res, `Query parameter 'q' must be at most ${MAX_QUERY_LENGTH} characters.`);
+    return null;
+  }
+  return q;
+}
+
+const READ_METHODS = ["GET", "HEAD", "OPTIONS"];
+
+/** Accepted methods of each fixed path. Every path handled by routeRequest must be listed. */
+const ROUTE_METHODS = new Map<string, string[]>([
+  ...[
+    "/health",
+    "/api/health",
+    "/api/openapi.json",
+    "/llms.txt",
+    "/api/llms.txt",
+    "/llms-full.txt",
+    "/api/llms-full.txt",
+    "/sitemap.xml",
+    "/api/sitemap.xml",
+    "/api/search",
+    "/api/search/hybrid",
+    "/api/answer",
+    "/api/objects",
+    "/api/entities",
+    "/api/citations",
+    "/api/sources",
+    "/api/media",
+    "/api/validate",
+  ].map((route): [string, string[]] => [route, READ_METHODS]),
+  ["/api/vectorize", ["POST", "OPTIONS"]],
+]);
+
+const ITEM_ROUTE = /^\/api\/(objects|entities|context|prompt-context|citations|sources|media)\/([^/]+)$/;
+
+/** Parses the request target; null when the URL or one of its percent-escapes is malformed. */
+function parseRequestUrl(rawUrl: string): { url: URL; item?: { type: string; id: string } } | null {
+  try {
+    const url = new URL(rawUrl, "http://localhost");
+    decodeURIComponent(url.pathname);
+    const match = url.pathname.match(ITEM_ROUTE);
+    return { url, item: match ? { type: match[1], id: decodeURIComponent(match[2]) } : undefined };
+  } catch {
+    return null;
+  }
+}
 
 // Fallback vector stores are scoped to their dataset so that two datasets served
 // from the same process can never read each other's vectors.
@@ -99,6 +163,13 @@ function resolveVectorBackend(options: RouterOptions): { store: VectorStore; pro
   };
 }
 
+function sendRouteNotFound(res: ServerResponse, pathname: string): void {
+  sendJson(res, 404, {
+    status: "not-found",
+    error: `Route '${pathname}' not found. Check /api/openapi.json for documentation.`,
+  });
+}
+
 /**
  * Main request router for GeoCore HTTP server.
  */
@@ -108,21 +179,48 @@ export async function routeRequest(
   options: RouterOptions
 ): Promise<void> {
   const { dataset, siteUrl, auth } = options;
-  const rawUrl = req.url || "/";
-  const parsedUrl = new URL(rawUrl, "http://localhost");
-  const pathname = parsedUrl.pathname;
-  const query = parsedUrl.searchParams;
+  res.setHeader("X-Content-Type-Options", "nosniff");
+
+  const target = parseRequestUrl(req.url || "/");
+  if (!target) return sendBadRequest(res, "Malformed request URL.");
+  const { url, item } = target;
+  const pathname = url.pathname;
+  const query = url.searchParams;
+
+  const allowedMethods = item ? READ_METHODS : ROUTE_METHODS.get(pathname);
+  if (!allowedMethods) return sendRouteNotFound(res, pathname);
+
+  const method = req.method ?? "GET";
+  if (!allowedMethods.includes(method)) {
+    res.setHeader("Allow", allowedMethods.join(", "));
+    return sendJson(res, 405, { status: "error", error: `Method ${method} is not supported on this route.` });
+  }
+  if (method === "OPTIONS") {
+    // createGeoCoreServer answers preflights in handleCors; this covers routeRequest used on its own.
+    res.setHeader("Allow", allowedMethods.join(", "));
+    res.statusCode = 204;
+    res.end();
+    return;
+  }
+
+  const authContext = authenticateRequest(req, auth);
+  const requestedVisibility = query.get("visibility") === "internal" ? "internal" : "public";
+  const effectiveVisibility = authContext.authenticated ? requestedVisibility : "public";
 
   const { store, provider } = resolveVectorBackend(options);
 
   // 1. Health check
   if (pathname === "/api/health" || pathname === "/health") {
     const vectorCount = await store.count();
+    const objectsCount = dataset.objects.filter(isPublicKnowledgeObject).length;
+    const readableCount = dataset.objects.filter((o) => !isNeverExposedObject(o)).length;
     return sendJson(res, 200, {
       status: "ok",
       datasetId: dataset.id,
       name: dataset.name,
-      objectsCount: dataset.objects.length,
+      objectsCount,
+      // The number of drafts and internal objects is only for callers who may read them.
+      ...(authContext.authenticated ? { internalObjectsCount: readableCount - objectsCount } : {}),
       vectorsCount: vectorCount,
       timestamp: new Date().toISOString(),
     });
@@ -166,14 +264,10 @@ export async function routeRequest(
     return sendText(res, 200, sitemap.xml, "application/xml; charset=utf-8");
   }
 
-  // 5. Auth validation for internal/protected routes
-  const authContext = authenticateRequest(req, auth);
-  const requestedVisibility = query.get("visibility") === "internal" ? "internal" : "public";
-  const effectiveVisibility = authContext.authenticated ? requestedVisibility : "public";
-
-  // 6. Search API: /api/search?q=...
+  // 5. Search API: /api/search?q=...
   if (pathname === "/api/search") {
-    const q = query.get("q") || query.get("query") || "";
+    const q = readSearchQuery(res, query);
+    if (q === null) return;
     const language = query.get("language") || undefined;
     const limit = parseNonNegativeInt(query.get("limit"));
     if (limit === null) return sendBadParam(res, "limit");
@@ -187,9 +281,10 @@ export async function routeRequest(
     return sendJson(res, 200, result);
   }
 
-  // 7. Hybrid Search API: /api/search/hybrid?q=...
+  // 6. Hybrid Search API: /api/search/hybrid?q=...
   if (pathname === "/api/search/hybrid") {
-    const q = query.get("q") || query.get("query") || "";
+    const q = readSearchQuery(res, query);
+    if (q === null) return;
     const language = query.get("language") || undefined;
     const limit = parseNonNegativeInt(query.get("limit"));
     if (limit === null) return sendBadParam(res, "limit");
@@ -204,19 +299,11 @@ export async function routeRequest(
     return sendJson(res, 200, { status: "ok", data: result.results, totalHits: result.totalHits, tookMs: result.tookMs });
   }
 
-  // 7b. Grounded Answer API: /api/answer?q=... (used by the embeddable widget)
+  // 7. Grounded Answer API: /api/answer?q=... (used by the embeddable widget)
   if (pathname === "/api/answer") {
-    const q = (query.get("q") || query.get("query") || "").trim();
+    const q = readSearchQuery(res, query);
+    if (q === null) return;
     const language = query.get("language") || undefined;
-    if (!q) {
-      return sendJson(res, 400, { status: "error", error: "Query parameter 'q' is required." });
-    }
-    if (q.length > MAX_ANSWER_QUERY_LENGTH) {
-      return sendJson(res, 400, {
-        status: "error",
-        error: `Query parameter 'q' must be at most ${MAX_ANSWER_QUERY_LENGTH} characters.`,
-      });
-    }
 
     const answer = await findGroundedAnswer(dataset, q, {
       store,
@@ -236,7 +323,7 @@ export async function routeRequest(
   }
 
   // 8. Vectorize Dataset: POST /api/vectorize
-  if (pathname === "/api/vectorize" && req.method === "POST") {
+  if (pathname === "/api/vectorize") {
     if (!authContext.isAdmin) {
       return sendJson(res, authContext.authenticated ? 403 : 401, {
         status: "error",
@@ -266,9 +353,8 @@ export async function routeRequest(
     return sendJson(res, 200, result);
   }
 
-  const objectMatch = pathname.match(/^\/api\/objects\/([^/]+)$/);
-  if (objectMatch) {
-    const id = objectMatch[1];
+  if (item?.type === "objects") {
+    const { id } = item;
     const result = getKnowledgeObject(dataset, { id, visibility: effectiveVisibility });
     return sendApiResult(res, result, id, effectiveVisibility);
   }
@@ -290,25 +376,22 @@ export async function routeRequest(
     return sendJson(res, 200, result);
   }
 
-  const entityMatch = pathname.match(/^\/api\/entities\/([^/]+)$/);
-  if (entityMatch) {
-    const id = entityMatch[1];
+  if (item?.type === "entities") {
+    const { id } = item;
     const result = getEntity(dataset, { id, visibility: effectiveVisibility });
     return sendApiResult(res, result, id, effectiveVisibility);
   }
 
   // 11. AI Context: /api/context/:id
-  const contextMatch = pathname.match(/^\/api\/context\/([^/]+)$/);
-  if (contextMatch) {
-    const objectId = contextMatch[1];
+  if (item?.type === "context") {
+    const { id: objectId } = item;
     const result = getAiContext(dataset, { objectId, visibility: effectiveVisibility });
     return sendApiResult(res, result, objectId, effectiveVisibility);
   }
 
   // 12. Formatted LLM Prompt Context: /api/prompt-context/:id
-  const promptMatch = pathname.match(/^\/api\/prompt-context\/([^/]+)$/);
-  if (promptMatch) {
-    const objectId = promptMatch[1];
+  if (item?.type === "prompt-context") {
+    const { id: objectId } = item;
     const result = getAiContext(dataset, { objectId, visibility: effectiveVisibility });
     if (result.status !== "ok" || !result.data) {
       return sendApiResult(res, result, objectId, effectiveVisibility);
@@ -325,9 +408,8 @@ export async function routeRequest(
     return sendJson(res, 200, result);
   }
 
-  const citationMatch = pathname.match(/^\/api\/citations\/([^/]+)$/);
-  if (citationMatch) {
-    const id = citationMatch[1];
+  if (item?.type === "citations") {
+    const { id } = item;
     const result = getCitation(dataset, { id, visibility: effectiveVisibility });
     return sendApiResult(res, result, id, effectiveVisibility);
   }
@@ -338,9 +420,8 @@ export async function routeRequest(
     return sendJson(res, 200, result);
   }
 
-  const sourceMatch = pathname.match(/^\/api\/sources\/([^/]+)$/);
-  if (sourceMatch) {
-    const id = sourceMatch[1];
+  if (item?.type === "sources") {
+    const { id } = item;
     const result = getSource(dataset, { id, visibility: effectiveVisibility });
     return sendApiResult(res, result, id, effectiveVisibility);
   }
@@ -351,9 +432,8 @@ export async function routeRequest(
     return sendJson(res, 200, result);
   }
 
-  const mediaMatch = pathname.match(/^\/api\/media\/([^/]+)$/);
-  if (mediaMatch) {
-    const id = mediaMatch[1];
+  if (item?.type === "media") {
+    const { id } = item;
     const result = getMedia(dataset, { id, visibility: effectiveVisibility });
     return sendApiResult(res, result, id, effectiveVisibility);
   }
@@ -369,9 +449,5 @@ export async function routeRequest(
     return sendJson(res, 200, report);
   }
 
-  // Fallback 404
-  return sendJson(res, 404, {
-    status: "not-found",
-    error: `Route '${pathname}' not found. Check /api/openapi.json for documentation.`,
-  });
+  return sendRouteNotFound(res, pathname);
 }

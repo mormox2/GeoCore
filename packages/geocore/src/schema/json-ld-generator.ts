@@ -19,7 +19,24 @@ import { validateJsonLd } from "./validate-json-ld.js";
 import { JsonLdObject } from "../types/json-ld.js";
 import { GlossaryEntry } from "../types/glossary.js";
 import { readField } from "../internal/read-field.js";
+import { collectObjectReferences } from "../metadata/exposure-policy.js";
+import { isPublicKnowledgeObject } from "../metadata/object-visibility.js";
 import * as codes from "../validation/validation-codes.js";
+
+/** Types with a dedicated builder. */
+const DEDICATED_SCHEMA_TYPES = new Set(["FAQPage", "DefinedTerm", "CollectionPage"]);
+
+/** Pages and articles: all accept the properties of the Article builder (CreativeWork). */
+const ARTICLE_SCHEMA_TYPES = new Set([
+  "Article",
+  "BlogPosting",
+  "MedicalScholarlyArticle",
+  "MedicalWebPage",
+  "NewsArticle",
+  "ScholarlyArticle",
+  "TechArticle",
+  "WebPage",
+]);
 
 export type GenerateJsonLdInput = {
   object: KnowledgeObject;
@@ -48,10 +65,22 @@ export function generateJsonLd(input: GenerateJsonLdInput): SchemaOutput {
   const diagnostics: SchemaDiagnostic[] = [];
 
   // 1. Determine schema type
-  const schemaType = input.schemaType || mapKnowledgeObjectToSchemaType({
+  const requestedType = input.schemaType || mapKnowledgeObjectToSchemaType({
     object,
     metadata,
   });
+  const isSupported = DEDICATED_SCHEMA_TYPES.has(requestedType) || ARTICLE_SCHEMA_TYPES.has(requestedType);
+  const schemaType = isSupported ? requestedType : "Article";
+  if (!isSupported) {
+    diagnostics.push({
+      id: `${codes.GC_SCHEMA_TYPE_UNSUPPORTED}_${object.id}`,
+      severity: "warning",
+      code: codes.GC_SCHEMA_TYPE_UNSUPPORTED,
+      message: `Schema type "${requestedType}" is not supported; "Article" is used instead.`,
+      sourceId: object.id,
+      schemaType,
+    });
+  }
 
   // 2. Generate JSON-LD object depending on schema type
   let jsonLd: JsonLdObject = {
@@ -94,40 +123,43 @@ export function generateJsonLd(input: GenerateJsonLdInput): SchemaOutput {
     };
     jsonLd = createCollectionSchema({ collection, objects: [object] });
   } else {
-    jsonLd = createArticleSchema(input);
+    jsonLd = { ...createArticleSchema(input), "@type": schemaType };
   }
 
-  // 3. Check for private source/media referenced in public schema
-  const isPublicSchema = metadata?.status === "published" || object.status === "published";
-
-  if (isPublicSchema) {
-    if (sources) {
-      for (const src of sources) {
-        if (src.visibility === "private" || src.visibility === "internal") {
-          diagnostics.push({
-            id: `${codes.GC_SCHEMA_CITATION_PRIVATE_SOURCE}_${src.id}`,
-            severity: "error",
-            code: codes.GC_SCHEMA_CITATION_PRIVATE_SOURCE,
-            message: `Public schema references private/internal source: ${src.id}`,
-            sourceId: object.id,
-            schemaType,
-          });
-        }
+  // 3. A public object must not rely on a non-public source or media asset. The generators drop
+  // such items, so report the ones this object references; others in the dataset are fine.
+  if (isPublicKnowledgeObject(object)) {
+    const references = collectObjectReferences(object, metadata, input.relationships);
+    for (const citation of input.citations ?? []) {
+      if (citation.status === "active" && (citation.targetId === object.id || references.has(citation.id))) {
+        references.add(citation.sourceId);
       }
     }
 
-    if (media) {
-      for (const m of media) {
-        if (m.visibility === "private" || m.visibility === "internal" || m.visibility === "hidden") {
-          diagnostics.push({
-            id: `${codes.GC_SCHEMA_MEDIA_PRIVATE_OUTPUT}_${m.id}`,
-            severity: "error",
-            code: codes.GC_SCHEMA_MEDIA_PRIVATE_OUTPUT,
-            message: `Public schema references private/internal media asset: ${m.id}`,
-            sourceId: object.id,
-            schemaType,
-          });
-        }
+    for (const src of sources) {
+      if (src.visibility !== undefined && src.visibility !== "public" && references.has(src.id)) {
+        diagnostics.push({
+          id: `${codes.GC_SCHEMA_CITATION_PRIVATE_SOURCE}_${src.id}`,
+          severity: "error",
+          code: codes.GC_SCHEMA_CITATION_PRIVATE_SOURCE,
+          message: `Public object "${object.id}" cites private/internal source: ${src.id}`,
+          sourceId: object.id,
+          schemaType,
+        });
+      }
+    }
+
+    for (const m of media) {
+      const isReferenced = references.has(m.id) || m.relatedObjectIds?.includes(object.id);
+      if (m.visibility !== "public" && isReferenced) {
+        diagnostics.push({
+          id: `${codes.GC_SCHEMA_MEDIA_PRIVATE_OUTPUT}_${m.id}`,
+          severity: "error",
+          code: codes.GC_SCHEMA_MEDIA_PRIVATE_OUTPUT,
+          message: `Public object "${object.id}" uses private/internal media asset: ${m.id}`,
+          sourceId: object.id,
+          schemaType,
+        });
       }
     }
   }

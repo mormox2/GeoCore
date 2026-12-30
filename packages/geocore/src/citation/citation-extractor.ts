@@ -1,6 +1,7 @@
 import type { KnowledgeCitation, KnowledgeSource } from "../types/citation.js";
 import type { KnowledgeDataset } from "../types/knowledge-dataset.js";
 import { buildSourceMap, getCitationsForTarget, extractSourceIds } from "./citation-utils.js";
+import { createExposurePolicy } from "../metadata/exposure-policy.js";
 import { filterActiveCitations, filterPublicSources } from "./citation-filter.js";
 
 export type CitationExtractionResult = {
@@ -12,7 +13,8 @@ export type CitationExtractionResult = {
 
 /**
  * Extracts all citations and their resolved sources from a KnowledgeDataset.
- * Returns only active citations and publicly visible sources by default.
+ * With `publicOnly`, returns only what a public channel may show: active public sources, and
+ * active citations whose source and target are public.
  */
 export function extractCitationsFromDataset(
   dataset: KnowledgeDataset,
@@ -22,7 +24,7 @@ export function extractCitationsFromDataset(
   const allSources = dataset.sources ?? [];
 
   const citations = options.publicOnly
-    ? filterActiveCitations(allCitations)
+    ? allCitations.filter(createExposurePolicy(dataset).isCitationVisible)
     : allCitations;
 
   const sources = options.publicOnly
