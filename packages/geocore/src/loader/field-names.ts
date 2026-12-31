@@ -7,7 +7,11 @@ import {
   seoMetadataSchema,
   technicalMetadataSchema,
 } from "../schemas/metadata.schema.js";
-import { GC_LOADER_FIELD_MISSPELLED, GC_LOADER_FIELD_UNKNOWN } from "../validation/validation-codes.js";
+import {
+  GC_LOADER_FIELD_INEFFECTIVE,
+  GC_LOADER_FIELD_MISSPELLED,
+  GC_LOADER_FIELD_UNKNOWN,
+} from "../validation/validation-codes.js";
 import { createLoaderDiagnostic, isRecord } from "./loader-utils.js";
 
 /** Frontmatter fields written at the top level and stored in the object's `metadata`. */
@@ -66,6 +70,35 @@ const EXPOSURE_FIELDS = [
 const simplify = (name: string): string =>
   name.normalize("NFD").replace(/[\u0300-\u036f\s_-]/g, "").toLowerCase();
 
+/**
+ * Fields that other tools use to hide a page and that the engine does not read, under their
+ * simplified name: the value that asks to hide the object, and what to write instead.
+ */
+const INEFFECTIVE_FIELDS = new Map<string, { hidesWhen: boolean; replacement: string }>([
+  ["draft", { hidesWhen: true, replacement: "status: draft" }],
+  ["brouillon", { hidesWhen: true, replacement: "status: draft" }],
+  ["unpublished", { hidesWhen: true, replacement: "status: draft" }],
+  ["published", { hidesWhen: false, replacement: "status: draft" }],
+  ["publie", { hidesWhen: false, replacement: "status: draft" }],
+  ["archived", { hidesWhen: true, replacement: "status: archived" }],
+  ["private", { hidesWhen: true, replacement: "visibility: private" }],
+  ["prive", { hidesWhen: true, replacement: "visibility: private" }],
+  ["hidden", { hidesWhen: true, replacement: "visibility: private" }],
+  ["unlisted", { hidesWhen: true, replacement: "visibility: private" }],
+  ["internal", { hidesWhen: true, replacement: "visibility: internal" }],
+  ["visible", { hidesWhen: false, replacement: "visibility: private" }],
+  ["public", { hidesWhen: false, replacement: "visibility: private" }],
+]);
+
+/** Reads a yes/no value; frontmatter values are text. Anything else is `undefined`. */
+function asBoolean(value: unknown): boolean | undefined {
+  if (typeof value === "object") return undefined;
+  const text = String(value).trim().toLowerCase();
+  if (["true", "yes", "on", "1", "oui"].includes(text)) return true;
+  if (["false", "no", "off", "0", "non"].includes(text)) return false;
+  return undefined;
+}
+
 /** Edit distance where swapping two neighbouring letters counts as one mistake. */
 function editDistance(a: string, b: string): number {
   const rows: number[][] = Array.from({ length: a.length + 1 }, (_, i) => [i]);
@@ -90,8 +123,12 @@ function closestField(name: string, known: string[]): string | undefined {
 /**
  * Reports field names that the engine does not read. A misspelled `visibility` or `status`
  * is an error, because ignoring it could publish an object its author meant to keep
- * private; other unknown names give a warning. `metadata` may hold custom fields, so only
- * misspellings of these two are reported there.
+ * private. For the same reason, `draft: true`, `public: false` and the like are errors, and so
+ * is any value of these fields that does not clearly ask to publish (`draft:` left empty, a
+ * date). `draft: false` hides nothing, so it gives a warning like other unknown names.
+ *
+ * `metadata` may hold custom fields, so only misspellings of these two and explicit requests
+ * to hide the object are reported there.
  *
  * In Markdown, `metadata` also holds the top-level fields that the loader copied there.
  */
@@ -125,6 +162,23 @@ export function checkFieldNames(
         );
         continue;
       }
+
+      const ineffective = INEFFECTIVE_FIELDS.get(simplify(name).replace(/^is/, ""));
+      const requested = ineffective && asBoolean(record[name]);
+      if (ineffective && (requested === ineffective.hidesWhen || (requested === undefined && !allowsCustomFields))) {
+        diagnostics.push(
+          createLoaderDiagnostic({
+            ...common,
+            severity: "error",
+            code: GC_LOADER_FIELD_INEFFECTIVE,
+            message: `Field '${field}' has no effect and does not hide the object: use '${ineffective.replacement}'.`,
+            recommendation:
+              `Replace it with '${ineffective.replacement}' at the top level, or remove it if the object may be published.` +
+              (ineffective.replacement === "status: draft" && !ineffective.hidesWhen ? " For a publication date, use 'publishedAt'." : ""),
+          })
+        );
+        continue;
+      }
       if (allowsCustomFields) continue;
 
       const suggestion =
@@ -138,9 +192,11 @@ export function checkFieldNames(
           recommendation:
             field === "relationships"
               ? "Declare relationships in their own JSON input of type 'relationship'."
-              : suggestion
-                ? `Did you mean '${suggestion}'?`
-                : "Remove it, or put custom data under 'metadata'.",
+              : ineffective
+                ? "Remove it: only 'status' and 'visibility' decide whether the object is published."
+                : suggestion
+                  ? `Did you mean '${suggestion}'?`
+                  : "Remove it, or put custom data under 'metadata'.",
         })
       );
     }

@@ -6,7 +6,7 @@ the first local session (PRs #12–#16), and on 30 December 2026 after a second 
 
 ## Where things stand
 
-- `main` is green (CI on Node 22 and Node 20), 1,377 tests.
+- `main` is green (CI on Node 22 and Node 20), 1,415 tests.
 - Merged: PRs #3–#18.
 - The corrections of the second audit are on `main` (PR #18), `npm audit`: 0
   vulnerabilities. They are released by the version PR: `geocore` 2.0.0 (major, because its
@@ -47,6 +47,9 @@ Second audit (December 2026), details in §10 of the audit report:
   collections, sources, citations, media, relationships). Use it in any new channel.
 - **Search** is real BM25; **zod 4** replaces zod 3; the SQL adapter stores collections, taxonomy
   and glossary; the CLI blocks misspelled `visibility`/`status` and removes stale export files.
+- **Fields that hide nothing** (`draft: true`, `private: true`, `visible: false`…) are loader errors
+  since the fix that followed (`GC_LOADER_FIELD_INEFFECTIVE`); `draft: false` and the like only
+  give a warning. The list is `INEFFECTIVE_FIELDS` in `packages/geocore/src/loader/field-names.ts`.
 
 ## Open work
 
@@ -61,8 +64,6 @@ Second audit (December 2026), details in §10 of the audit report:
    approach: an optional embedding/NLI check behind an interface, keeping the lexical check
    as the default and as the zero-dependency fallback.
 3. **Optional cleanups noticed during the audits:**
-   - `draft: true`, `private: true` and `visible: false` in a frontmatter only give a warning, and
-     the object is still published; they could become errors.
    - The server has no rate limiting (`/api/search`, `/api/answer`).
    - The JSON-LD author is absent for `rtimidental`: the dataset only has the id
      `author_dr_mossaab_rtimi`. Adding a `person` entity with that id publishes the name.
