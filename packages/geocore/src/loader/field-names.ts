@@ -9,10 +9,11 @@ import {
 } from "../schemas/metadata.schema.js";
 import {
   GC_LOADER_FIELD_INEFFECTIVE,
+  GC_LOADER_FIELD_MISPLACED,
   GC_LOADER_FIELD_MISSPELLED,
   GC_LOADER_FIELD_UNKNOWN,
 } from "../validation/validation-codes.js";
-import { createLoaderDiagnostic, isRecord } from "./loader-utils.js";
+import { asString, createLoaderDiagnostic, isRecord } from "./loader-utils.js";
 
 /** Frontmatter fields written at the top level and stored in the object's `metadata`. */
 export const FRONTMATTER_METADATA_FIELDS = new Set([
@@ -115,6 +116,12 @@ function editDistance(a: string, b: string): number {
   return rows[a.length][b.length];
 }
 
+/** The exposure field this name is, or is a misspelling of. */
+const findExposureField = (name: string) =>
+  EXPOSURE_FIELDS.find((field) => editDistance(simplify(name), field.name) <= field.tolerance);
+
+const findIneffectiveField = (name: string) => INEFFECTIVE_FIELDS.get(simplify(name).replace(/^is/, ""));
+
 function closestField(name: string, known: string[]): string | undefined {
   const simplified = simplify(name);
   return known.find((field) => editDistance(simplified, simplify(field)) <= (field.length > 6 ? 2 : 1));
@@ -146,7 +153,7 @@ export function checkFieldNames(
       const field = path + name;
       const common = { sourcePath: input.sourcePath, inputId, field };
 
-      const exposure = EXPOSURE_FIELDS.find(({ name: target, tolerance }) => editDistance(simplify(name), target) <= tolerance);
+      const exposure = findExposureField(name);
       if (exposure) {
         diagnostics.push(
           createLoaderDiagnostic({
@@ -163,7 +170,7 @@ export function checkFieldNames(
         continue;
       }
 
-      const ineffective = INEFFECTIVE_FIELDS.get(simplify(name).replace(/^is/, ""));
+      const ineffective = findIneffectiveField(name);
       const requested = ineffective && asBoolean(record[name]);
       if (ineffective && (requested === ineffective.hidesWhen || (requested === undefined && !allowsCustomFields))) {
         diagnostics.push(
@@ -210,5 +217,65 @@ export function checkFieldNames(
       if (isRecord(nested)) check(nested, movedFields.has(block) ? `${block}.` : `metadata.${block}.`, known);
     }
   }
+  return diagnostics;
+}
+
+/**
+ * Reports the fields written beside `content` in a source file, which the engine does not read.
+ * Whatever its value, a field that decides on publication, or looks like it does, is an error:
+ * its author may believe the content is hidden. That includes the ones inside an outer block,
+ * such as a misplaced `metadata`. Other fields give a warning.
+ */
+export function checkOuterFields(input: RawKnowledgeInput): LoaderDiagnostic[] {
+  const diagnostics: LoaderDiagnostic[] = [];
+  const inputId = (isRecord(input.content) && asString(input.content.id)) || input.id;
+
+  const check = (record: Record<string, unknown>, path: string): void => {
+    for (const [name, value] of Object.entries(record)) {
+      const field = path + name;
+      const common = { sourcePath: input.sourcePath, inputId, field };
+      const exposure = findExposureField(name);
+      const ineffective = findIneffectiveField(name);
+
+      if (exposure || ineffective) {
+        let advice: string;
+        if (input.type === "relationship") {
+          advice = "remove it. A relationship has no visibility of its own: it is hidden when one of its two ends is";
+        } else if (exposure) {
+          advice = `move it inside 'content'${field === exposure.name ? "" : ` as '${exposure.name}'`}`;
+        } else {
+          advice = `write '${ineffective?.replacement}' inside 'content' instead`;
+        }
+        diagnostics.push(
+          createLoaderDiagnostic({
+            ...common,
+            severity: "error",
+            code: GC_LOADER_FIELD_MISPLACED,
+            message: `Field '${field}' has no effect beside 'content': ${advice}.`,
+            recommendation:
+              input.type === "relationship"
+                ? "Remove the field."
+                : "Only the fields inside 'content' are read (inside each item when it is a list). Remove the field if the content may be published.",
+          })
+        );
+        continue;
+      }
+
+      if (path === "") {
+        diagnostics.push(
+          createLoaderDiagnostic({
+            ...common,
+            severity: "warning",
+            code: GC_LOADER_FIELD_UNKNOWN,
+            message: `Field '${field}' beside 'content' is ignored.`,
+            recommendation: "Move it inside 'content', or remove it.",
+          })
+        );
+      }
+      if (isRecord(value)) check(value, `${field}.`);
+    }
+  };
+
+  check(input.outerFields ?? {}, "");
   return diagnostics;
 }

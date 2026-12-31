@@ -87,6 +87,21 @@ Un détartrage annuel ou semestriel prévient le déchaussement et la gingivite.
   ignored. They do not publish the object either. Any other unknown field also gives a warning.
 - The same rules apply to JSON knowledge objects. Under `metadata`, custom fields are allowed, so
   only an explicit request to hide the object (`metadata.private: true`) is refused.
+- In a JSON file of the form `{ "type": "...", "content": { ... } }`, only the fields inside
+  `content` are read. Write `visibility` and `status` there, in each item when `content` is a list
+  (the other mandatory fields are left out here):
+
+  ```json
+  {
+    "type": "knowledge-object",
+    "content": { "id": "ko_protocole_interne", "status": "published", "visibility": "private" }
+  }
+  ```
+
+  Beside `content`, `visibility`, `status` and the fields that look like they hide something
+  (`private`, `draft`, `public`…) are errors whatever their value, for every type: nothing in the
+  file is loaded and the export is refused. `$schema`, `type` and `id` are accepted there; any other
+  field gives a warning and is ignored.
 - Relationships are declared in their own JSON file of type `relationship`, not in the frontmatter.
 
 ---
