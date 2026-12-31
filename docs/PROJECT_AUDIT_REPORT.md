@@ -95,7 +95,7 @@ La fonction `verifyAnswerGrounding` compare toute réponse avec le package de co
 
 | Workspace / Module | Fichiers de Tests | Tests Exécutés | Statut |
 |---|---|---|---|
-| `@mormo_mossaab/geocore` (Core Engine) | 99 fichiers | 1051 tests | ✅ |
+| `@mormo_mossaab/geocore` (Core Engine) | 99 fichiers | 1057 tests | ✅ |
 | `@mormo_mossaab/geocore-ai` (RAG Context) | 3 fichiers | 52 tests | ✅ |
 | `@mormo_mossaab/geocore-cli` (CLI Tools) | 22 fichiers | 156 tests | ✅ |
 | `@mormo_mossaab/geocore-db` (Database) | 6 fichiers | 65 tests | ✅ |
@@ -107,7 +107,7 @@ La fonction `verifyAnswerGrounding` compare toute réponse avec le package de co
 | `examples/nextjs-app` (Reference App) | 1 fichier | 20 tests | ✅ |
 | `examples/rtimidental` (Domaine Dentaire) | 1 fichier | 6 tests | ✅ |
 | `examples/dawajinpro` (Domaine Avicole) | 1 fichier | 9 tests | ✅ |
-| **TOTAL MONOREPO** | **142 fichiers** | **1585 tests** | ✅ |
+| **TOTAL MONOREPO** | **142 fichiers** | **1591 tests** | ✅ |
 
 ---
 

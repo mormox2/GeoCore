@@ -145,3 +145,39 @@ describe("a relationship, which has no visibility of its own", () => {
     expect(summary).toEqual([["warning", UNKNOWN, name]]);
   });
 });
+
+describe("a status or visibility written in the metadata of a knowledge object", () => {
+  const object: Content = {
+    id: "ko_a", slug: "a", title: "T", summary: "S", body: "B", language: "fr", version: "1", author: "x",
+    createdAt: "2026-01-01", updatedAt: "2026-01-01",
+  };
+
+  it.each(["draft", "review", "archived"])("is refused when it asks to hide a published object: '%s'", (status) => {
+    const { loaded, summary } = load("knowledge-object", { ...object, status: "published", metadata: { status } });
+    expect(loaded).toBe(false);
+    expect(summary).toEqual([["error", MISSPELLED, "metadata.status"]]);
+  });
+
+  it("is refused when it asks to hide an object whose own visibility is public", () => {
+    const { loaded, summary } = load("knowledge-object", {
+      ...object, status: "published", visibility: "public", metadata: { visibility: "private" },
+    });
+    expect(loaded).toBe(false);
+    expect(summary).toEqual([["error", MISSPELLED, "metadata.visibility"]]);
+  });
+
+  it("still hides the object when it is the only visibility", () => {
+    expect(load("knowledge-object", { ...object, status: "published", metadata: { visibility: "private" } })).toMatchObject({
+      loaded: true, exposed: false, summary: [],
+    });
+    expect(load("knowledge-object", { ...object, status: "published", visibility: "private", metadata: { visibility: "public" } })).toMatchObject({
+      loaded: true, exposed: false, summary: [],
+    });
+  });
+
+  it("is accepted when it hides nothing more than the object's own status", () => {
+    for (const [status, inner] of [["published", "published"], ["draft", "draft"], ["draft", "published"]]) {
+      expect(load("knowledge-object", { ...object, status, metadata: { status: inner } })).toMatchObject({ loaded: true, summary: [] });
+    }
+  });
+});

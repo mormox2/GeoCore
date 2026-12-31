@@ -201,6 +201,16 @@ const contentLabel = (type: RawKnowledgeInputType): string =>
   type === "markdown" || type === "knowledge-object" ? "object" : type.replace("-", " ");
 
 /**
+ * True for a `status` or `visibility` in `metadata` that asks to hide the object but loses to the
+ * top level: the status is only read there, and a visibility there comes first.
+ */
+function isOverridden(name: string, value: unknown, content: Record<string, unknown>): boolean {
+  if (value === undefined || value === null) return false;
+  if (name === "status") return value !== "published" && value !== content.status;
+  return name === "visibility" && value !== "public" && content.visibility === "public";
+}
+
+/**
  * Reports field names that the engine does not read. A misspelled `visibility` or `status`
  * is an error, because ignoring it could publish an object its author meant to keep
  * private. For the same reason, `draft: true`, `public: false` and the like are errors, and so
@@ -222,7 +232,7 @@ export function checkFieldNames(
 
   const check = (record: Record<string, unknown>, path: string, known: string[], allowsCustomFields = false): void => {
     for (const name of Object.keys(record)) {
-      if (known.includes(name)) continue;
+      if (known.includes(name) && !(path === "metadata." && isOverridden(name, record[name], content))) continue;
       const field = path + name;
       const hidingError = findHidingFieldError(name, record[name], input, { path, allowsCustomFields, inputId });
       if (hidingError) {

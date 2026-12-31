@@ -86,7 +86,9 @@ Un détartrage annuel ou semestriel prévient le déchaussement et la gingivite.
 - The opposite values (`draft: false`, `public: true`) hide nothing: they give a warning and are
   ignored. They do not publish the object either. Any other unknown field also gives a warning.
 - The same rules apply to JSON knowledge objects. Under `metadata`, custom fields are allowed, so
-  only an explicit request to hide the object (`metadata.private: true`) is refused.
+  only an explicit request to hide the object (`metadata.private: true`) is refused. So is a
+  `metadata.status` or `metadata.visibility` that asks to hide an object whose top-level fields
+  publish it.
 - They also apply to entities, collections, taxonomy terms, glossary entries, sources, citations and
   media, except that their other unknown fields are not reported. A relationship has no visibility of
   its own: it is hidden when one of its two ends is, so `visibility: private`, `status: draft` or
