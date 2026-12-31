@@ -1,5 +1,27 @@
 # @mormo_mossaab/geocore-cli
 
+## 1.4.0
+
+### Minor Changes
+
+- 3d5649f: A `visibility` or `status` written beside `content` in a JSON file (`{ "type": "...", "visibility": "private", "content": { ... } }`) now blocks publication. Before, it was dropped silently and the content could be exported publicly.
+  
+  - `visibility`, `status`, their misspellings and the fields that look like they hide the content (`private`, `draft`, `hidden`, `public`…) give the new error `GC_LOADER_FIELD_MISPLACED`, whatever their value, for every type and for lists of citations, media and relationships. Nothing in the file is loaded, and the message says what to write inside `content`. The same fields inside an outer block (`metadata.visibility`) are refused too.
+  - `$schema`, `type`, `id` and `content` are accepted. Any other field beside `content` gives a `GC_LOADER_FIELD_UNKNOWN` warning, and the content is loaded.
+  - `readKnowledgeFiles` passes these fields to the loader in the new optional `outerFields` of `RawKnowledgeInput`, which `loadKnowledgeDataset` checks.
+
+### Patch Changes
+
+- 3a7e083: The bundled Studio (`geocore studio`) refuses the same fields as the loader.
+  
+  - `private: true`, `draft: true`, `public: false` and the like, and a misspelled `visibility` or `status`, are errors in the "Statut & visibilité" check, which names the field to use. Before, the editor reported the file as valid, although the CLI refuses it.
+  - So is a `metadata.status` or `metadata.visibility` that asks to hide an object whose top-level fields publish it.
+  - The editor reads nested blocks (`seo:`, `metadata:`), quoted field names and comments after a value.
+- Updated dependencies [3d5649f]
+- Updated dependencies [9d5eba4]
+- Updated dependencies [6de86d9]
+  - @mormo_mossaab/geocore@2.1.0
+
 ## 1.3.0
 
 ### Minor Changes

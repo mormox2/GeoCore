@@ -1,5 +1,28 @@
 # @mormo_mossaab/geocore
 
+## 2.1.0
+
+### Minor Changes
+
+- 3d5649f: A `visibility` or `status` written beside `content` in a JSON file (`{ "type": "...", "visibility": "private", "content": { ... } }`) now blocks publication. Before, it was dropped silently and the content could be exported publicly.
+  
+  - `visibility`, `status`, their misspellings and the fields that look like they hide the content (`private`, `draft`, `hidden`, `public`…) give the new error `GC_LOADER_FIELD_MISPLACED`, whatever their value, for every type and for lists of citations, media and relationships. Nothing in the file is loaded, and the message says what to write inside `content`. The same fields inside an outer block (`metadata.visibility`) are refused too.
+  - `$schema`, `type`, `id` and `content` are accepted. Any other field beside `content` gives a `GC_LOADER_FIELD_UNKNOWN` warning, and the content is loaded.
+  - `readKnowledgeFiles` passes these fields to the loader in the new optional `outerFields` of `RawKnowledgeInput`, which `loadKnowledgeDataset` checks.
+- 9d5eba4: Entities, collections, taxonomy terms, glossary entries, sources, citations and media are now checked for fields that look like they hide them, as knowledge objects are. Before, a collection with `private: true` or `visiblity: private` was published without any message.
+  
+  - `private: true`, `draft: true`, `visible: false` and the like give `GC_LOADER_FIELD_INEFFECTIVE`; a misspelled `visibility` or `status` gives `GC_LOADER_FIELD_MISSPELLED`. The content is not loaded and publication is blocked. The message names a field that this type of content reads, such as `visibility: private`.
+  - An unclear value (an empty `draft:`, a date in `published`) is refused too. The publication date of a source goes in `publicationDate`.
+  - A relationship has no visibility of its own: `visibility: private`, `status: draft` or `private: true` in it are errors. It is hidden when one of its two ends is.
+  - In a knowledge object, a `metadata.status` such as `draft` is refused when the object itself is published, and so is a `metadata.visibility` such as `private` when the object's own `visibility` is `public`: both were ignored. `metadata.visibility` alone still works.
+  - `draft: false` or `public: true` give a warning and the content is loaded. Other unknown fields of these types are still not reported.
+- 6de86d9: Fields that look like they hide an object but have no effect are now errors, and the object is not loaded.
+  
+  - `draft: true`, `private: true`, `hidden: true`, `unlisted: true`, `internal: true`, `archived: true`, `unpublished: true`, `visible: false`, `public: false` and `published: false` give `GC_LOADER_FIELD_INEFFECTIVE` instead of a warning, in Markdown and JSON knowledge objects. The message names the field to use: `status: draft`, `visibility: private`. Before, the object was published.
+  - A value that is neither yes nor no (an empty `draft:`, a date in `published`) is refused too. For a publication date use `publishedAt`.
+  - `draft: false`, `public: true` and the like still give the `GC_LOADER_FIELD_UNKNOWN` warning, and the object is loaded.
+  - Under `metadata`, which may hold custom fields, only an explicit request to hide the object is an error.
+
 ## 2.0.0
 
 ### Major Changes
