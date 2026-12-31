@@ -438,39 +438,173 @@ const REQUIRED_FIELDS = ["id", "slug", "title", "summary", "language", "status",
 const STATUSES = ["draft", "review", "published", "archived"];
 const VISIBILITIES = ["public", "internal", "private", "hidden"];
 
-function unquote(value) {
-  return value.trim().replace(/^(["'])(.*)\1$/, "$2");
+/** Reads a scalar: removes the quotes, or the comment that follows a plain value. */
+function readScalar(text) {
+  const quoted = /^(["'])(.*?)\1\s*(?:#(?:\s.*)?)?$/.exec(text);
+  return quoted ? quoted[2] : ` ${text}`.replace(/\s#(\s.*)?$/, "").trim();
 }
 
-/** Parses the YAML subset used by GeoCore frontmatter (scalars and "- item" lists). */
+/** Splits a "key: value" line; the key may be quoted. */
+function splitKey(text) {
+  const match =
+    /^(["'])(.*?)\1\s*:(?:\s+(.*))?$/.exec(text) ??
+    /^()([\p{L}\p{N}_-]+)\s*:(?!\/\/)(.*)$/u.exec(text) ??
+    /^()(.*?):(?:\s+(.*))?$/.exec(text);
+  return match ? { key: match[2].trim(), rest: readScalar((match[3] ?? "").trim()) } : null;
+}
+
+const isListItem = (text) => /^-(\s|$)/.test(text);
+
+/**
+ * Reads the block that starts at `state.position`: a list of texts, or a map. The fields of a
+ * map inside a list are skipped. A line with a wrong indentation is read as a field of the
+ * current map, so that the checks still see it.
+ */
+function readBlock(state, indent) {
+  const { lines } = state;
+  if (isListItem(lines[state.position].text)) {
+    const items = [];
+    while (state.position < lines.length && lines[state.position].indent === indent && isListItem(lines[state.position].text)) {
+      items.push(readScalar(lines[state.position++].text.slice(1).trim()));
+      while (state.position < lines.length && lines[state.position].indent > indent) state.position++;
+    }
+    return items;
+  }
+
+  const map = {};
+  while (state.position < lines.length && lines[state.position].indent >= indent) {
+    const line = lines[state.position++];
+    const entry = isListItem(line.text) ? null : splitKey(line.text);
+    if (!entry) continue;
+    const next = lines[state.position];
+    const hasBlock = entry.rest === "" && next && (next.indent > line.indent || (next.indent === line.indent && isListItem(next.text)));
+    map[entry.key] = hasBlock ? readBlock(state, next.indent) : entry.rest;
+  }
+  return map;
+}
+
+/** Parses the YAML subset used by GeoCore frontmatter (scalars, "- item" lists and nested maps). */
 export function parseFrontmatter(markdown) {
   const lines = markdown.replace(/\r\n/g, "\n").split("\n");
   if (lines[0].trim() !== "---") return null;
   const end = lines.indexOf("---", 1);
   if (end === -1) return null;
 
-  const data = {};
-  let currentList = null;
-  for (const line of lines.slice(1, end)) {
-    if (!line.trim() || line.trim().startsWith("#")) continue;
-    const item = line.match(/^\s+-\s+(.*)$/);
-    if (item && currentList) {
-      currentList.push(unquote(item[1]));
-      continue;
-    }
-    const idx = line.indexOf(":");
-    if (idx === -1) continue;
-    const key = line.slice(0, idx).trim();
-    const value = line.slice(idx + 1).trim();
-    if (value === "") {
-      currentList = [];
-      data[key] = currentList;
-    } else {
-      currentList = null;
-      data[key] = unquote(value);
+  const content = lines
+    .slice(1, end)
+    .filter((line) => line.trim() && !line.trim().startsWith("#"))
+    .map((line) => ({ indent: line.length - line.trimStart().length, text: line.trim() }));
+  const data = content.length > 0 ? readBlock({ lines: content, position: 0 }, 0) : {};
+  return { data, body: lines.slice(end + 1).join("\n").trim() };
+}
+
+// ─── Fields that only look like they hide an object ──────────────────────────
+// Port of packages/geocore/src/loader/field-names.ts.
+
+/** Fields that decide whether an object is published, with the typing mistakes accepted. */
+const EXPOSURE_FIELDS = [
+  { name: "visibility", tolerance: 2, values: VISIBILITIES },
+  { name: "status", tolerance: 1, values: STATUSES },
+];
+
+/** Fields the engine does not read: the value that asks to hide the object, and what to write instead. */
+const INEFFECTIVE_FIELDS = new Map([
+  ["draft", { hidesWhen: true, replacement: "status: draft" }],
+  ["brouillon", { hidesWhen: true, replacement: "status: draft" }],
+  ["unpublished", { hidesWhen: true, replacement: "status: draft" }],
+  ["published", { hidesWhen: false, replacement: "status: draft" }],
+  ["publie", { hidesWhen: false, replacement: "status: draft" }],
+  ["archived", { hidesWhen: true, replacement: "status: archived" }],
+  ["private", { hidesWhen: true, replacement: "visibility: private" }],
+  ["prive", { hidesWhen: true, replacement: "visibility: private" }],
+  ["hidden", { hidesWhen: true, replacement: "visibility: private" }],
+  ["unlisted", { hidesWhen: true, replacement: "visibility: private" }],
+  ["internal", { hidesWhen: true, replacement: "visibility: internal" }],
+  ["visible", { hidesWhen: false, replacement: "visibility: private" }],
+  ["public", { hidesWhen: false, replacement: "visibility: private" }],
+]);
+
+const isMap = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+
+const simplifyName = (name) => name.normalize("NFD").replace(/[\u0300-\u036f\s_-]/g, "").toLowerCase();
+
+/** Reads a yes/no value. Anything else is `undefined`. */
+function asBoolean(value) {
+  if (typeof value === "object") return undefined;
+  const text = String(value).trim().toLowerCase();
+  if (["true", "yes", "on", "1", "oui"].includes(text)) return true;
+  if (["false", "no", "off", "0", "non"].includes(text)) return false;
+  return undefined;
+}
+
+/** Edit distance where swapping two neighbouring letters counts as one mistake. */
+function editDistance(a, b) {
+  const rows = Array.from({ length: a.length + 1 }, (_, i) => [i]);
+  for (let j = 1; j <= b.length; j++) rows[0][j] = j;
+  for (let i = 1; i <= a.length; i++) {
+    for (let j = 1; j <= b.length; j++) {
+      const substitution = rows[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1);
+      rows[i][j] = Math.min(rows[i - 1][j] + 1, rows[i][j - 1] + 1, substitution);
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) {
+        rows[i][j] = Math.min(rows[i][j], rows[i - 2][j - 2] + 1);
+      }
     }
   }
-  return { data, body: lines.slice(end + 1).join("\n").trim() };
+  return rows[a.length][b.length];
+}
+
+/**
+ * True for a `status` or `visibility` in `metadata` that asks to hide the object but loses to the
+ * top level: the status is only read there, and a visibility there comes first.
+ */
+function isOverridden(name, value, data) {
+  if (name === "status") return value !== "published" && value !== data.status;
+  return value !== "public" && data.visibility === "public";
+}
+
+/**
+ * Finds the fields that the engine ignores although their author may believe that they hide
+ * the object: a misspelled `visibility` or `status`, `private: true`, `public: false`…
+ * `draft: false` hides nothing and is accepted. Returns one French message per field.
+ */
+function findIneffectiveFields(data) {
+  const problems = [];
+
+  const check = (record, path, { readsExposure, allowsCustomFields = false }) => {
+    for (const [name, value] of Object.entries(record)) {
+      const isRead = readsExposure && EXPOSURE_FIELDS.some((field) => field.name === name);
+      if (isRead && !(path === "metadata." && isOverridden(name, value, data))) continue;
+      const field = `« ${path}${name} »`;
+
+      const simplified = simplifyName(name);
+      const exposure = EXPOSURE_FIELDS.find((target) => editDistance(simplified, target.name) <= target.tolerance);
+      if (exposure) {
+        const expected = exposure.values.includes(value) ? `${exposure.name}: ${value}` : exposure.name;
+        problems.push(
+          name === exposure.name
+            ? `Le champ ${field} est sans effet à cet endroit : écrivez « ${expected} » au premier niveau`
+            : `Champ inconnu ${field}, ignoré par le moteur : écrivez « ${expected} » au premier niveau`
+        );
+        continue;
+      }
+
+      const ineffective = INEFFECTIVE_FIELDS.get(simplified.replace(/^is/, ""));
+      const requested = ineffective && asBoolean(value);
+      if (ineffective && (requested === ineffective.hidesWhen || (requested === undefined && !allowsCustomFields))) {
+        const dateHint = ineffective.replacement === "status: draft" && !ineffective.hidesWhen ? " (pour une date de publication : « publishedAt »)" : "";
+        problems.push(`Le champ ${field} est sans effet et ne masque pas l'objet : écrivez « ${ineffective.replacement} »${dateHint}, ou supprimez-le`);
+      }
+    }
+  };
+
+  const metadata = isMap(data.metadata) ? data.metadata : {};
+  check(data, "", { readsExposure: true });
+  check(metadata, "metadata.", { readsExposure: true, allowsCustomFields: true });
+  for (const block of ["seo", "ai", "technical"]) {
+    const nested = data[block] ?? metadata[block];
+    if (isMap(nested)) check(nested, `${block}.`, { readsExposure: false });
+  }
+  return problems;
 }
 
 /**
@@ -492,16 +626,15 @@ export function validateKnowledgeMarkdown(markdown, dataset) {
       : { name: "Champs obligatoires", status: "error", msg: `Manquant : ${missing.join(", ")}` }
   );
 
-  const statusOk = STATUSES.includes(data.status);
-  const visibilityOk = data.visibility === undefined || VISIBILITIES.includes(data.visibility);
+  const exposureProblems = findIneffectiveFields(data);
+  if (exposureProblems.length === 0) {
+    if (!STATUSES.includes(data.status)) exposureProblems.push(`Statut invalide « ${data.status ?? ""} »`);
+    else if (data.visibility !== undefined && !VISIBILITIES.includes(data.visibility)) exposureProblems.push(`Visibilité invalide « ${data.visibility} »`);
+  }
   stages.push(
-    statusOk && visibilityOk
+    exposureProblems.length === 0
       ? { name: "Statut & visibilité", status: "passed", msg: `${data.status}${data.visibility ? ` / ${data.visibility}` : ""}` }
-      : {
-          name: "Statut & visibilité",
-          status: "error",
-          msg: !statusOk ? `Statut invalide « ${data.status ?? ""} »` : `Visibilité invalide « ${data.visibility} »`,
-        }
+      : { name: "Statut & visibilité", status: "error", msg: exposureProblems.join(" ; ") }
   );
 
   const slugOk = typeof data.slug === "string" && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(data.slug);

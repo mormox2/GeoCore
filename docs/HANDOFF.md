@@ -6,7 +6,7 @@ the first local session (PRs #12–#16), and on 30 December 2026 after a second 
 
 ## Where things stand
 
-- `main` is green (CI on Node 22 and Node 20), 1,591 tests.
+- `main` is green (CI on Node 22 and Node 20), 1,631 tests.
 - Merged: PRs #3–#18.
 - The corrections of the second audit are on `main` (PR #18), `npm audit`: 0
   vulnerabilities. They are released by the version PR: `geocore` 2.0.0 (major, because its
@@ -50,6 +50,7 @@ Second audit (December 2026), details in §10 of the audit report:
 - **Fields that hide nothing** (`draft: true`, `private: true`, `visible: false`…) are loader errors
   since the fix that followed (`GC_LOADER_FIELD_INEFFECTIVE`); `draft: false` and the like only
   give a warning. The list is `INEFFECTIVE_FIELDS` in `packages/geocore/src/loader/field-names.ts`.
+  The Studio editor has a port of it in `apps/geocore-studio/engine.js`; its tests compare the two.
 - **Fields beside `content`** in a JSON file are no longer dropped silently: the ones that decide on
   publication, or look like they do, are errors (`GC_LOADER_FIELD_MISPLACED`) for every type.
 - **Every type of content** is checked for fields that hide nothing, not only knowledge objects:

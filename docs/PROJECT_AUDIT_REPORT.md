@@ -102,12 +102,12 @@ La fonction `verifyAnswerGrounding` compare toute réponse avec le package de co
 | `@mormo_mossaab/geocore-next` (Next.js Layer) | 3 fichiers | 40 tests | ✅ |
 | `@mormo_mossaab/geocore-server` (HTTP REST) | 2 fichiers | 93 tests | ✅ |
 | `@mormo_mossaab/geocore-vector` (Vector Engine) | 2 fichiers | 40 tests | ✅ |
-| `@geocore/studio` (Web Studio IDE) | 1 fichier | 11 tests | ✅ |
+| `@geocore/studio` (Web Studio IDE) | 1 fichier | 51 tests | ✅ |
 | `@geocore/site` (Landing Page) | 1 fichier | 42 tests | ✅ |
 | `examples/nextjs-app` (Reference App) | 1 fichier | 20 tests | ✅ |
 | `examples/rtimidental` (Domaine Dentaire) | 1 fichier | 6 tests | ✅ |
 | `examples/dawajinpro` (Domaine Avicole) | 1 fichier | 9 tests | ✅ |
-| **TOTAL MONOREPO** | **142 fichiers** | **1591 tests** | ✅ |
+| **TOTAL MONOREPO** | **142 fichiers** | **1631 tests** | ✅ |
 
 ---
 
