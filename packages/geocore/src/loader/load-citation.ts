@@ -2,6 +2,7 @@ import type { RawKnowledgeInput } from "../types/knowledge-loader.js";
 import type { KnowledgeSource, KnowledgeCitation } from "../types/citation.js";
 import type { LoaderDiagnostic } from "../types/loader-diagnostic.js";
 import { isRecord, createLoaderDiagnostic, createIsoTimestamp } from "./loader-utils.js";
+import { checkHidingFields } from "./field-names.js";
 import * as codes from "../validation/validation-codes.js";
 
 /**
@@ -42,6 +43,8 @@ export function loadSource(input: RawKnowledgeInput): {
 
   const inputId = (content.id as string) || input.id;
 
+  diagnostics.push(...checkHidingFields(content, input, inputId));
+
   if (!content.id) {
     diagnostics.push(
       createLoaderDiagnostic({
@@ -71,8 +74,7 @@ export function loadSource(input: RawKnowledgeInput): {
     }
   });
 
-  const hasErrors = !content.id || requiredFields.some((f) => !content[f]);
-  if (hasErrors) {
+  if (diagnostics.some((d) => d.severity === "error")) {
     return { diagnostics };
   }
 
@@ -125,6 +127,8 @@ export function loadCitation(input: RawKnowledgeInput): {
 
   const inputId = (content.id as string) || input.id;
 
+  diagnostics.push(...checkHidingFields(content, input, inputId));
+
   if (!content.id) {
     diagnostics.push(
       createLoaderDiagnostic({
@@ -154,8 +158,7 @@ export function loadCitation(input: RawKnowledgeInput): {
     }
   });
 
-  const hasErrors = !content.id || requiredFields.some((f) => !content[f]);
-  if (hasErrors) {
+  if (diagnostics.some((d) => d.severity === "error")) {
     return { diagnostics };
   }
 

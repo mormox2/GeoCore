@@ -328,6 +328,26 @@ Corps.`;
       expectSameVerdict(document(extra));
     });
 
+    it("refuses a status or visibility in metadata that the top level overrides, as the loader does", () => {
+      const { status: _status, ...withoutStatus } = base;
+      let refused = 0;
+      for (const status of ["published", "draft", "review"]) {
+        for (const visibility of ["", "visibility: public\n", "visibility: private\n"]) {
+          for (const line of ["status: draft", "status: published", "status:", "visibility: private", "visibility: public", "visibility:"]) {
+            refused += expectSameVerdict(document(`status: ${status}\n${visibility}metadata:\n  ${line}`, withoutStatus));
+          }
+        }
+      }
+      expect(refused).toBeGreaterThan(0);
+
+      expect(studioStage(document("metadata:\n  status: draft"))).toMatchObject({ status: "error", msg: expect.stringContaining("« status: draft »") });
+      expect(studioStage(document("visibility: public\nmetadata:\n  visibility: private"))).toMatchObject({
+        status: "error",
+        msg: expect.stringContaining("« visibility: private »"),
+      });
+      expect(studioStage(document("metadata:\n  visibility: private")).status).toBe("passed");
+    });
+
     it.each(["rtimidental", "dawajinpro"])("accepts the %s example, as the loader does", (name) => {
       const dir = path.join(studioDir, "../../examples", name, "knowledge/objects");
       const files = fs.readdirSync(dir).filter((file) => file.endsWith(".md"));

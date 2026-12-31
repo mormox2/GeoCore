@@ -554,6 +554,15 @@ function editDistance(a, b) {
 }
 
 /**
+ * True for a `status` or `visibility` in `metadata` that asks to hide the object but loses to the
+ * top level: the status is only read there, and a visibility there comes first.
+ */
+function isOverridden(name, value, data) {
+  if (name === "status") return value !== "published" && value !== data.status;
+  return value !== "public" && data.visibility === "public";
+}
+
+/**
  * Finds the fields that the engine ignores although their author may believe that they hide
  * the object: a misspelled `visibility` or `status`, `private: true`, `public: false`…
  * `draft: false` hides nothing and is accepted. Returns one French message per field.
@@ -563,7 +572,8 @@ function findIneffectiveFields(data) {
 
   const check = (record, path, { readsExposure, allowsCustomFields = false }) => {
     for (const [name, value] of Object.entries(record)) {
-      if (readsExposure && EXPOSURE_FIELDS.some((field) => field.name === name)) continue;
+      const isRead = readsExposure && EXPOSURE_FIELDS.some((field) => field.name === name);
+      if (isRead && !(path === "metadata." && isOverridden(name, value, data))) continue;
       const field = `« ${path}${name} »`;
 
       const simplified = simplifyName(name);
