@@ -1,4 +1,4 @@
-import type { RawKnowledgeInput } from "../types/knowledge-loader.js";
+import type { RawKnowledgeInput, RawKnowledgeInputType } from "../types/knowledge-loader.js";
 import type { LoaderDiagnostic } from "../types/loader-diagnostic.js";
 import { knowledgeObjectSchema } from "../schemas/knowledge-object.schema.js";
 import {
@@ -9,10 +9,11 @@ import {
 } from "../schemas/metadata.schema.js";
 import {
   GC_LOADER_FIELD_INEFFECTIVE,
+  GC_LOADER_FIELD_MISPLACED,
   GC_LOADER_FIELD_MISSPELLED,
   GC_LOADER_FIELD_UNKNOWN,
 } from "../validation/validation-codes.js";
-import { createLoaderDiagnostic, isRecord } from "./loader-utils.js";
+import { asString, createLoaderDiagnostic, isRecord } from "./loader-utils.js";
 
 /** Frontmatter fields written at the top level and stored in the object's `metadata`. */
 export const FRONTMATTER_METADATA_FIELDS = new Set([
@@ -115,9 +116,98 @@ function editDistance(a: string, b: string): number {
   return rows[a.length][b.length];
 }
 
+/** The exposure field this name is, or is a misspelling of. */
+const findExposureField = (name: string) =>
+  EXPOSURE_FIELDS.find((field) => editDistance(simplify(name), field.name) <= field.tolerance);
+
+const findIneffectiveField = (name: string) => INEFFECTIVE_FIELDS.get(simplify(name).replace(/^is/, ""));
+
+const RELATIONSHIP_ADVICE =
+  "remove it. A relationship has no visibility of its own: it is hidden when one of its two ends is";
+
+/** Types whose `status` has no 'archived' value. */
+const TYPES_WITHOUT_ARCHIVED = new Set<RawKnowledgeInputType>(["entity", "taxonomy-term", "citation"]);
+
+/** The field that holds a publication date, for the types that have one. */
+const PUBLICATION_DATE_FIELDS: Partial<Record<RawKnowledgeInputType, string>> = {
+  "knowledge-object": "publishedAt",
+  markdown: "publishedAt",
+  collection: "publishedAt",
+  "glossary-entry": "publishedAt",
+  source: "publicationDate",
+};
+
+const replacementFor = (field: { replacement: string }, type: RawKnowledgeInputType): string =>
+  field.replacement === "status: archived" && TYPES_WITHOUT_ARCHIVED.has(type) ? "status: deprecated" : field.replacement;
+
 function closestField(name: string, known: string[]): string | undefined {
   const simplified = simplify(name);
   return known.find((field) => editDistance(simplified, simplify(field)) <= (field.length > 6 ? 2 : 1));
+}
+
+type FieldContext = {
+  /** Where the field is, such as `metadata.`; empty at the top level. */
+  path: string;
+  /** Custom fields are allowed there: only an explicit request to hide the content is an error. */
+  allowsCustomFields?: boolean;
+  inputId: string | undefined;
+};
+
+/**
+ * The error for a field that its author may believe hides the content although the engine does
+ * not read it: a misspelled `visibility` or `status`, `draft: true`, `public: false`…
+ */
+function findHidingFieldError(
+  name: string,
+  value: unknown,
+  input: RawKnowledgeInput,
+  { path, allowsCustomFields = false, inputId }: FieldContext
+): LoaderDiagnostic | undefined {
+  const field = path + name;
+  const common = { severity: "error" as const, sourcePath: input.sourcePath, inputId, field };
+
+  const exposure = findExposureField(name);
+  if (exposure) {
+    return createLoaderDiagnostic({
+      ...common,
+      code: GC_LOADER_FIELD_MISSPELLED,
+      message:
+        name === exposure.name
+          ? `Field '${field}' has no effect there: '${exposure.name}' is a top-level field.`
+          : `Unknown field '${field}' looks like a misspelling of '${exposure.name}'.`,
+      recommendation: `Use '${exposure.name}' at the top level, or rename the field.`,
+    });
+  }
+
+  const ineffective = findIneffectiveField(name);
+  if (!ineffective) return undefined;
+  const requested = asBoolean(value);
+  if (requested !== ineffective.hidesWhen && (requested !== undefined || allowsCustomFields)) return undefined;
+
+  const replacement = replacementFor(ineffective, input.type);
+  const dateField = PUBLICATION_DATE_FIELDS[input.type];
+  const mayBeDate = dateField && ineffective.replacement === "status: draft" && !ineffective.hidesWhen;
+  return createLoaderDiagnostic({
+    ...common,
+    code: GC_LOADER_FIELD_INEFFECTIVE,
+    message: `Field '${field}' has no effect and does not hide the ${contentLabel(input.type)}: use '${replacement}'.`,
+    recommendation:
+      `Replace it with '${replacement}' at the top level, or remove it if the ${contentLabel(input.type)} may be published.` +
+      (mayBeDate ? ` For a publication date, use '${dateField}'.` : ""),
+  });
+}
+
+const contentLabel = (type: RawKnowledgeInputType): string =>
+  type === "markdown" || type === "knowledge-object" ? "object" : type.replace("-", " ");
+
+/**
+ * True for a `status` or `visibility` in `metadata` that asks to hide the object but loses to the
+ * top level: the status is only read there, and a visibility there comes first.
+ */
+function isOverridden(name: string, value: unknown, content: Record<string, unknown>): boolean {
+  if (value === undefined || value === null) return false;
+  if (name === "status") return value !== "published" && value !== content.status;
+  return name === "visibility" && value !== "public" && content.visibility === "public";
 }
 
 /**
@@ -142,41 +232,11 @@ export function checkFieldNames(
 
   const check = (record: Record<string, unknown>, path: string, known: string[], allowsCustomFields = false): void => {
     for (const name of Object.keys(record)) {
-      if (known.includes(name)) continue;
+      if (known.includes(name) && !(path === "metadata." && isOverridden(name, record[name], content))) continue;
       const field = path + name;
-      const common = { sourcePath: input.sourcePath, inputId, field };
-
-      const exposure = EXPOSURE_FIELDS.find(({ name: target, tolerance }) => editDistance(simplify(name), target) <= tolerance);
-      if (exposure) {
-        diagnostics.push(
-          createLoaderDiagnostic({
-            ...common,
-            severity: "error",
-            code: GC_LOADER_FIELD_MISSPELLED,
-            message:
-              name === exposure.name
-                ? `Field '${field}' has no effect there: '${exposure.name}' is a top-level field.`
-                : `Unknown field '${field}' looks like a misspelling of '${exposure.name}'.`,
-            recommendation: `Use '${exposure.name}' at the top level, or rename the field.`,
-          })
-        );
-        continue;
-      }
-
-      const ineffective = INEFFECTIVE_FIELDS.get(simplify(name).replace(/^is/, ""));
-      const requested = ineffective && asBoolean(record[name]);
-      if (ineffective && (requested === ineffective.hidesWhen || (requested === undefined && !allowsCustomFields))) {
-        diagnostics.push(
-          createLoaderDiagnostic({
-            ...common,
-            severity: "error",
-            code: GC_LOADER_FIELD_INEFFECTIVE,
-            message: `Field '${field}' has no effect and does not hide the object: use '${ineffective.replacement}'.`,
-            recommendation:
-              `Replace it with '${ineffective.replacement}' at the top level, or remove it if the object may be published.` +
-              (ineffective.replacement === "status: draft" && !ineffective.hidesWhen ? " For a publication date, use 'publishedAt'." : ""),
-          })
-        );
+      const hidingError = findHidingFieldError(name, record[name], input, { path, allowsCustomFields, inputId });
+      if (hidingError) {
+        diagnostics.push(hidingError);
         continue;
       }
       if (allowsCustomFields) continue;
@@ -185,14 +245,16 @@ export function checkFieldNames(
         path === "" && METADATA_FIELDS.includes(name) ? `metadata.${name}` : closestField(name, known);
       diagnostics.push(
         createLoaderDiagnostic({
-          ...common,
+          sourcePath: input.sourcePath,
+          inputId,
+          field,
           severity: "warning",
           code: GC_LOADER_FIELD_UNKNOWN,
           message: `Unknown field '${field}' is ignored.`,
           recommendation:
             field === "relationships"
               ? "Declare relationships in their own JSON input of type 'relationship'."
-              : ineffective
+              : findIneffectiveField(name)
                 ? "Remove it: only 'status' and 'visibility' decide whether the object is published."
                 : suggestion
                   ? `Did you mean '${suggestion}'?`
@@ -210,5 +272,124 @@ export function checkFieldNames(
       if (isRecord(nested)) check(nested, movedFields.has(block) ? `${block}.` : `metadata.${block}.`, known);
     }
   }
+  return diagnostics;
+}
+
+/**
+ * The same protection for the other types of content (entities, collections, sources…): reports
+ * the fields that look like they hide the content but do not. Other unknown fields are not
+ * reported. A relationship reads neither `visibility` nor `status`, so these are refused there
+ * unless their value plainly allows publication.
+ */
+export function checkHidingFields(
+  content: Record<string, unknown>,
+  input: RawKnowledgeInput,
+  inputId: string | undefined
+): LoaderDiagnostic[] {
+  const diagnostics: LoaderDiagnostic[] = [];
+  const isRelationship = input.type === "relationship";
+
+  const check = (record: Record<string, unknown>, path: string, allowsCustomFields: boolean): void => {
+    for (const [name, value] of Object.entries(record)) {
+      const exposure = findExposureField(name);
+      if (exposure && name === exposure.name && path === "" && !isRelationship) continue;
+
+      const field = path + name;
+      const publishes = isRelationship && exposure && ["public", "published", "active"].includes(String(value));
+      const error = publishes ? undefined : findHidingFieldError(name, value, input, { path, allowsCustomFields, inputId });
+      if (error) {
+        diagnostics.push(
+          isRelationship
+            ? createLoaderDiagnostic({
+                severity: "error",
+                code: GC_LOADER_FIELD_INEFFECTIVE,
+                message: `Field '${field}' has no effect: ${RELATIONSHIP_ADVICE}.`,
+                sourcePath: input.sourcePath,
+                inputId,
+                field,
+                recommendation: "Remove the field.",
+              })
+            : error
+        );
+      } else if (publishes || (findIneffectiveField(name) && !allowsCustomFields)) {
+        diagnostics.push(
+          createLoaderDiagnostic({
+            severity: "warning",
+            code: GC_LOADER_FIELD_UNKNOWN,
+            message: `Unknown field '${field}' is ignored.`,
+            sourcePath: input.sourcePath,
+            inputId,
+            field,
+            recommendation: isRelationship
+              ? "Remove it: a relationship is published when its two ends are."
+              : "Remove it: only 'status' and 'visibility' decide whether the content is published.",
+          })
+        );
+      }
+    }
+  };
+
+  check(content, "", false);
+  if (isRecord(content.metadata)) check(content.metadata, "metadata.", true);
+  return diagnostics;
+}
+
+/**
+ * Reports the fields written beside `content` in a source file, which the engine does not read.
+ * Whatever its value, a field that decides on publication, or looks like it does, is an error:
+ * its author may believe the content is hidden. That includes the ones inside an outer block,
+ * such as a misplaced `metadata`. Other fields give a warning.
+ */
+export function checkOuterFields(input: RawKnowledgeInput): LoaderDiagnostic[] {
+  const diagnostics: LoaderDiagnostic[] = [];
+  const inputId = (isRecord(input.content) && asString(input.content.id)) || input.id;
+
+  const check = (record: Record<string, unknown>, path: string): void => {
+    for (const [name, value] of Object.entries(record)) {
+      const field = path + name;
+      const common = { sourcePath: input.sourcePath, inputId, field };
+      const exposure = findExposureField(name);
+      const ineffective = findIneffectiveField(name);
+
+      if (exposure || ineffective) {
+        let advice: string;
+        if (input.type === "relationship") {
+          advice = RELATIONSHIP_ADVICE;
+        } else if (exposure) {
+          advice = `move it inside 'content'${field === exposure.name ? "" : ` as '${exposure.name}'`}`;
+        } else {
+          advice = `write '${ineffective && replacementFor(ineffective, input.type)}' inside 'content' instead`;
+        }
+        diagnostics.push(
+          createLoaderDiagnostic({
+            ...common,
+            severity: "error",
+            code: GC_LOADER_FIELD_MISPLACED,
+            message: `Field '${field}' has no effect beside 'content': ${advice}.`,
+            recommendation:
+              input.type === "relationship"
+                ? "Remove the field."
+                : "Only the fields inside 'content' are read (inside each item when it is a list). Remove the field if the content may be published.",
+          })
+        );
+        continue;
+      }
+
+      if (path === "") {
+        diagnostics.push(
+          createLoaderDiagnostic({
+            ...common,
+            severity: "warning",
+            code: GC_LOADER_FIELD_UNKNOWN,
+            message: `Field '${field}' beside 'content' is ignored.`,
+            recommendation: "Move it inside 'content', or remove it.",
+          })
+        );
+      }
+      if (isRecord(value)) check(value, `${field}.`);
+    }
+  };
+
+  check(input.outerFields ?? {}, "");
   return diagnostics;
 }

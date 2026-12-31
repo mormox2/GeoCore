@@ -11,6 +11,16 @@ function idOf(value: unknown): string | undefined {
   return isRecord(value) && typeof value.id === "string" ? value.id : undefined;
 }
 
+/** The keys that make up a `{ "type": ..., "content": ... }` file. */
+const WRAPPER_KEYS = new Set(["$schema", "type", "id", "content"]);
+
+/** The other keys written beside `content`: nothing reads them, so the loader reports them. */
+function outerFieldsOf(json: Record<string, unknown>): { outerFields?: Record<string, unknown> } {
+  if (json.content === undefined) return {};
+  const others = Object.entries(json).filter(([key]) => !WRAPPER_KEYS.has(key));
+  return others.length > 0 ? { outerFields: Object.fromEntries(others) } : {};
+}
+
 export async function readKnowledgeFiles(files: string[]): Promise<RawKnowledgeInput[]> {
   const rawInputs: RawKnowledgeInput[] = [];
 
@@ -48,6 +58,8 @@ export async function readKnowledgeFiles(files: string[]): Promise<RawKnowledgeI
       // Unknown types are reported by the loader as GC_LOADER_INPUT_TYPE_INVALID.
       const type = (typeof json.type === "string" ? json.type : "knowledge-object") as RawKnowledgeInput["type"];
 
+      const outer = outerFieldsOf(json);
+
       if (Array.isArray(json.content) && (type === "citation" || type === "media" || type === "relationship")) {
         for (const item of json.content) {
           rawInputs.push({
@@ -55,6 +67,7 @@ export async function readKnowledgeFiles(files: string[]): Promise<RawKnowledgeI
             type: type,
             sourcePath: file,
             content: item,
+            ...outer,
           });
         }
       } else {
@@ -65,6 +78,7 @@ export async function readKnowledgeFiles(files: string[]): Promise<RawKnowledgeI
           type: type,
           sourcePath: file,
           content: inputContent,
+          ...outer,
         });
       }
     }

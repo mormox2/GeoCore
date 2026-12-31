@@ -5,7 +5,9 @@ import {
   createKnowledgeDatasetId,
   createLoaderDiagnostic,
   createIsoTimestamp,
+  isRecord,
 } from "./loader-utils.js";
+import { checkOuterFields } from "./field-names.js";
 import { loadKnowledgeObject } from "./load-knowledge-object.js";
 import { loadMarkdownKnowledge } from "./load-markdown-knowledge.js";
 import { loadEntity } from "./load-entity.js";
@@ -49,8 +51,19 @@ export function loadKnowledgeDataset(input: LoadKnowledgeInput): KnowledgeDatase
     return dataset;
   }
 
+  // The items of a list share their outer fields, which are reported once.
+  const reportedOuterFields = new Set<Record<string, unknown>>();
+
   for (const raw of input.inputs) {
     if (!raw) continue;
+
+    // Any other content is unusable: its loader refuses it below, with the relevant message.
+    if (raw.outerFields && (isRecord(raw.content) || raw.type === "markdown")) {
+      const outerDiagnostics = checkOuterFields(raw);
+      if (!reportedOuterFields.has(raw.outerFields)) dataset.diagnostics.push(...outerDiagnostics);
+      reportedOuterFields.add(raw.outerFields);
+      if (outerDiagnostics.some((d) => d.severity === "error")) continue;
+    }
 
     switch (raw.type) {
       case "knowledge-object": {
