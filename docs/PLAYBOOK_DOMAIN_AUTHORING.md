@@ -87,6 +87,10 @@ Un détartrage annuel ou semestriel prévient le déchaussement et la gingivite.
   ignored. They do not publish the object either. Any other unknown field also gives a warning.
 - The same rules apply to JSON knowledge objects. Under `metadata`, custom fields are allowed, so
   only an explicit request to hide the object (`metadata.private: true`) is refused.
+- They also apply to entities, collections, taxonomy terms, glossary entries, sources, citations and
+  media, except that their other unknown fields are not reported. A relationship has no visibility of
+  its own: it is hidden when one of its two ends is, so `visibility: private`, `status: draft` or
+  `private: true` in it are errors.
 - In a JSON file of the form `{ "type": "...", "content": { ... } }`, only the fields inside
   `content` are read. Write `visibility` and `status` there, in each item when `content` is a list
   (the other mandatory fields are left out here):
