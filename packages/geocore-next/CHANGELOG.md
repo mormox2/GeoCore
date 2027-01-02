@@ -1,5 +1,13 @@
 # @mormo_mossaab/geocore-next
 
+## 1.2.1
+
+### Patch Changes
+
+- abb3d0f: `generateNextMetadata` leaves media whose `consentStatus` or `privacyLevel` forbids publication out of the OpenGraph images.
+- Updated dependencies [abb3d0f]
+  - @mormo_mossaab/geocore@2.2.0
+
 ## 1.2.0
 
 ### Minor Changes
