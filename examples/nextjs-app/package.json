@@ -9,8 +9,8 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@mormo_mossaab/geocore": "^2.1.0",
-    "@mormo_mossaab/geocore-next": "^1.2.0",
+    "@mormo_mossaab/geocore": "^2.2.0",
+    "@mormo_mossaab/geocore-next": "^1.2.1",
     "@mormo_mossaab/geocore-ai": "^1.2.0",
     "@mormo_mossaab/geocore-vector": "^1.2.0",
     "@vercel/analytics": "^2.0.1"
