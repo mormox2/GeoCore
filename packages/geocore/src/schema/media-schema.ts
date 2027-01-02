@@ -1,6 +1,6 @@
 import { MediaAsset } from "../types/media.js";
 import { JsonLdObject } from "../types/json-ld.js";
-import { omitUndefined, mapMediaTypeToSchemaType } from "./schema-utils.js";
+import { isPublicMediaAsset, omitUndefined, mapMediaTypeToSchemaType } from "./schema-utils.js";
 
 /**
  * Creates a Schema.org Media JSON-LD object.
@@ -8,7 +8,7 @@ import { omitUndefined, mapMediaTypeToSchemaType } from "./schema-utils.js";
 export function createMediaSchema(media: MediaAsset): JsonLdObject {
   const schemaType = mapMediaTypeToSchemaType(media.type);
 
-  const isPublic = media.visibility === "public";
+  const isPublic = isPublicMediaAsset(media);
   const contentUrl = isPublic ? (media.canonicalUrl || media.source) : undefined;
 
   const base: JsonLdObject = {

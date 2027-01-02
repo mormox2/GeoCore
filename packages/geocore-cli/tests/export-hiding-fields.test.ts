@@ -69,4 +69,24 @@ describe("geocore export with a field that only looks like it hides the content"
     expect(exported()).toContain("ko_public");
     expect(exported()).not.toContain(SECRET);
   });
+
+  it.each([{ consentStatus: "denied" }, { privacyLevel: "confidential" }])(
+    "refuses public media with %o attached to a public object, and leaves it out of a forced export",
+    async (clearance) => {
+      write("media", { ...contents.media, ...clearance });
+      await expect(exportCommand({ knowledgeDir, outputDir, mode: "public" })).rejects.toThrow("not publishable");
+      expect(fs.existsSync(outputDir)).toBe(false);
+
+      await exportCommand({ knowledgeDir, outputDir, mode: "public", force: true });
+      expect(exported()).toContain("ko_public");
+      expect(exported()).not.toMatch(/Protocole confidentiel|media_a|a\.png/);
+    }
+  );
+
+  it("exports the rest when the withheld media is attached to nothing", async () => {
+    write("media", { ...contents.media, relatedObjectIds: [], consentStatus: "denied" });
+    await exportCommand({ knowledgeDir, outputDir, mode: "public" });
+    expect(exported()).toContain("ko_public");
+    expect(exported()).not.toMatch(/Protocole confidentiel|media_a|a\.png/);
+  });
 });

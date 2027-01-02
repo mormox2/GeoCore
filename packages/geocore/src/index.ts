@@ -232,6 +232,7 @@ export * from "./fixtures/citation.fixture.js";
 export * from "./schemas/media.schema.js";
 
 export * from "./media/media-utils.js";
+export * from "./media/media-clearance.js";
 export * from "./media/media-filter.js";
 export * from "./media/media-formatter.js";
 export * from "./media/validate-media-asset.js";

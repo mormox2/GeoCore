@@ -1,4 +1,5 @@
 import { MediaAsset } from "../types/media.js";
+import { isPublicMedia } from "../media/media-utils.js";
 
 /**
  * Recursively omits keys with undefined values from an object or array.
@@ -51,10 +52,10 @@ export function safeStringifySchemaContent(content: unknown): string {
 }
 
 /**
- * Returns true if the MediaAsset is public.
+ * Returns true if the MediaAsset is public (see `isPublicMedia`).
  */
 export function isPublicMediaAsset(media: MediaAsset): boolean {
-  return media.visibility === "public";
+  return isPublicMedia(media);
 }
 
 /**

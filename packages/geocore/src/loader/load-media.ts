@@ -3,6 +3,7 @@ import type { MediaAsset } from "../types/media.js";
 import type { LoaderDiagnostic } from "../types/loader-diagnostic.js";
 import { isRecord, createLoaderDiagnostic, createIsoTimestamp } from "./loader-utils.js";
 import { checkHidingFields } from "./field-names.js";
+import { findMediaClearanceIssues } from "../media/media-clearance.js";
 import * as codes from "../validation/validation-codes.js";
 
 /**
@@ -85,6 +86,15 @@ export function loadMediaAsset(input: RawKnowledgeInput): {
     updatedAt: now,
     ...(content as Partial<MediaAsset>),
   } as MediaAsset;
+
+  // The asset asks to be published, and every public channel leaves it out: say why.
+  if (media.status === "active" && media.visibility === "public") {
+    for (const issue of findMediaClearanceIssues(media)) {
+      diagnostics.push(
+        createLoaderDiagnostic({ ...issue, severity: "warning", sourcePath: input.sourcePath, inputId })
+      );
+    }
+  }
 
   return { media, diagnostics };
 }

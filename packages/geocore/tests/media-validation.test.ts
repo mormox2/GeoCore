@@ -65,5 +65,20 @@ describe("Media Validation", () => {
       const warnings = result.issues.filter((i) => i.severity === "warning");
       expect(warnings.some((w) => w.code === "GC_MEDIA_CONSENT_REQUIRED")).toBe(true);
     });
+
+    it.each([
+      ["consentStatus", "required", "GC_MEDIA_CONSENT_REQUIRED"],
+      ["consentStatus", "denied", "GC_MEDIA_CONSENT_REQUIRED"],
+      ["consentStatus", "unknown", "GC_MEDIA_CONSENT_REQUIRED"],
+      ["privacyLevel", "sensitive", "GC_MEDIA_PRIVACY_RESTRICTED"],
+      ["privacyLevel", "confidential", "GC_MEDIA_PRIVACY_RESTRICTED"],
+    ])("does not call a public asset with '%s: %s' publishable", (field, value, code) => {
+      const result = validateMediaAsset({ ...scalingBeforeAfterMedia, [field]: value });
+      expect(result).toMatchObject({ valid: true, publishable: false });
+      expect(result.issues).toMatchObject([{ severity: "warning", code, field }]);
+
+      const internal = validateMediaAsset({ ...scalingBeforeAfterMedia, visibility: "internal", [field]: value });
+      expect(internal).toMatchObject({ publishable: true, issues: [] });
+    });
   });
 });

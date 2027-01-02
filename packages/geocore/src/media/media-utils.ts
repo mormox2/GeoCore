@@ -1,10 +1,12 @@
 import type { MediaAsset } from "../types/media.js";
+import { isMediaCleared } from "./media-clearance.js";
 
 /**
- * Returns true if the media asset is publicly visible.
+ * Returns true if the media asset is publicly visible: public visibility, and neither its
+ * consent nor its privacy level forbids publication (see `isMediaCleared`).
  */
 export function isPublicMedia(asset: MediaAsset): boolean {
-  return asset.visibility === "public";
+  return asset.visibility === "public" && isMediaCleared(asset);
 }
 
 /**
@@ -15,11 +17,11 @@ export function isActiveMedia(asset: MediaAsset): boolean {
 }
 
 /**
- * Returns true if the media asset is a publicly renderable asset.
- * Active + public visibility.
+ * Single source of truth for the publication of a media asset: it is active and public
+ * (see `isPublicMedia`). Used by every public channel.
  */
 export function isRenderableMedia(asset: MediaAsset): boolean {
-  return asset.status === "active" && asset.visibility === "public";
+  return isActiveMedia(asset) && isPublicMedia(asset);
 }
 
 /**

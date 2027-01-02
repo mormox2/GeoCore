@@ -160,6 +160,25 @@ describe("Media Schema Tests", () => {
     expect((schema as any).thumbnailUrl).toBe("/media/thumb1");
   });
 
+  it.each([{ consentStatus: "denied" as const }, { privacyLevel: "confidential" as const }])(
+    "should not expose the URLs of a public video with %o",
+    (clearance) => {
+      const schema = createMediaSchema({
+        id: "media_vid",
+        type: "video",
+        title: "Consultation",
+        status: "active",
+        visibility: "public",
+        source: "vid.mp4",
+        thumbnailId: "thumb1",
+        createdAt: "2026-06-25T10:00:00Z",
+        updatedAt: "2026-06-25T10:00:00Z",
+        ...clearance,
+      });
+      expect(JSON.stringify(schema)).not.toMatch(/vid\.mp4|thumb1/);
+    }
+  );
+
   it("should not expose private media details as public URLs", () => {
     const privateMedia: MediaAsset = {
       id: "media_priv",

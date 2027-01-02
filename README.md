@@ -6,7 +6,7 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square)](https://opensource.org/licenses/MIT)
 [![TypeScript Strict](https://img.shields.io/badge/TypeScript-Strict_100%25-3178c6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
-[![Tests Passing](https://img.shields.io/badge/Tests-1631%20Passed-brightgreen?style=flat-square&logo=vitest&logoColor=white)](https://vitest.dev/)
+[![Tests Passing](https://img.shields.io/badge/Tests-1675%20Passed-brightgreen?style=flat-square&logo=vitest&logoColor=white)](https://vitest.dev/)
 [![Node.js Version](https://img.shields.io/badge/Node.js-%3E%3D20-339933?style=flat-square&logo=node.js&logoColor=white)](https://nodejs.org/)
 [![Search](https://img.shields.io/badge/Search-Hybrid_RRF_(BM25_%2B_Dense)-orange?style=flat-square)](https://github.com/mormox2/GeoCore)
 [![AI Engine](https://img.shields.io/badge/AI_Ready-llms.txt_%2B_Schema.org-purple?style=flat-square)](https://llmstxt.org)
@@ -200,16 +200,16 @@ Every Knowledge Object is checked against 10 strict validation gates before rele
 ## 🧪 Benchmark & Test Suite Status
 
 ```txt
-✓ @mormo_mossaab/geocore          (99 test files, 1,057 tests)
+✓ @mormo_mossaab/geocore          (100 test files, 1,095 tests)
 ✓ @mormo_mossaab/geocore-ai       (3 test files, 52 tests)
-✓ @mormo_mossaab/geocore-cli      (22 test files, 156 tests)
+✓ @mormo_mossaab/geocore-cli      (22 test files, 159 tests)
 ✓ @mormo_mossaab/geocore-db       (6 test files, 65 tests)
-✓ @mormo_mossaab/geocore-next     (3 test files, 40 tests)
+✓ @mormo_mossaab/geocore-next     (3 test files, 42 tests)
 ✓ @mormo_mossaab/geocore-server   (2 test files, 93 tests)
 ✓ @mormo_mossaab/geocore-vector   (2 test files, 40 tests)
-✓ examples + site + studio        (5 test files, 128 tests)
+✓ examples + site + studio        (5 test files, 129 tests)
 ─────────────────────────────────────────────────────────────
-Total: 142 test files, 1,631 tests (December 2026)
+Total: 143 test files, 1,675 tests (January 2027)
 ```
 
 ---

@@ -59,13 +59,25 @@ const NESTED_FIELDS: Record<string, string[]> = {
   technical: Object.keys(technicalMetadataSchema.unwrap().shape),
 };
 
-/**
- * Fields that decide whether an object is published, with the number of typing mistakes
- * accepted before a field name is considered unrelated.
- */
-const EXPOSURE_FIELDS = [
+type ExposureField = {
+  name: string;
+  /** Number of typing mistakes accepted before a field name is considered unrelated. */
+  tolerance: number;
+  /** Other simplified names under which its author may write it. */
+  aliases?: string[];
+};
+
+/** Fields that decide whether any content is published. */
+const EXPOSURE_FIELDS: ExposureField[] = [
   { name: "visibility", tolerance: 2 },
   { name: "status", tolerance: 1 },
+];
+
+/** Media assets have two more (see `findMediaClearanceIssues`). */
+const MEDIA_EXPOSURE_FIELDS: ExposureField[] = [
+  ...EXPOSURE_FIELDS,
+  { name: "consentStatus", tolerance: 2, aliases: ["consent", "consentement"] },
+  { name: "privacyLevel", tolerance: 2, aliases: ["privacy", "confidentiality", "confidentialite"] },
 ];
 
 const simplify = (name: string): string =>
@@ -75,7 +87,8 @@ const simplify = (name: string): string =>
  * Fields that other tools use to hide a page and that the engine does not read, under their
  * simplified name: the value that asks to hide the object, and what to write instead.
  */
-const INEFFECTIVE_FIELDS = new Map<string, { hidesWhen: boolean; replacement: string }>([
+type IneffectiveField = { hidesWhen: boolean; replacement: string };
+const INEFFECTIVE_FIELDS = new Map<string, IneffectiveField>([
   ["draft", { hidesWhen: true, replacement: "status: draft" }],
   ["brouillon", { hidesWhen: true, replacement: "status: draft" }],
   ["unpublished", { hidesWhen: true, replacement: "status: draft" }],
@@ -89,6 +102,15 @@ const INEFFECTIVE_FIELDS = new Map<string, { hidesWhen: boolean; replacement: st
   ["internal", { hidesWhen: true, replacement: "visibility: internal" }],
   ["visible", { hidesWhen: false, replacement: "visibility: private" }],
   ["public", { hidesWhen: false, replacement: "visibility: private" }],
+]);
+
+/** The same for the privacy level, which only media assets have. */
+const MEDIA_INEFFECTIVE_FIELDS = new Map<string, IneffectiveField>([
+  ...INEFFECTIVE_FIELDS,
+  ["confidential", { hidesWhen: true, replacement: "privacyLevel: confidential" }],
+  ["confidentiel", { hidesWhen: true, replacement: "privacyLevel: confidential" }],
+  ["sensitive", { hidesWhen: true, replacement: "privacyLevel: sensitive" }],
+  ["sensible", { hidesWhen: true, replacement: "privacyLevel: sensitive" }],
 ]);
 
 /** Reads a yes/no value; frontmatter values are text. Anything else is `undefined`. */
@@ -116,11 +138,16 @@ function editDistance(a: string, b: string): number {
   return rows[a.length][b.length];
 }
 
-/** The exposure field this name is, or is a misspelling of. */
-const findExposureField = (name: string) =>
-  EXPOSURE_FIELDS.find((field) => editDistance(simplify(name), field.name) <= field.tolerance);
+/** The exposure field of this type of content that the name is, or is a misspelling of. */
+function findExposureField(name: string, type: RawKnowledgeInputType): ExposureField | undefined {
+  const simplified = simplify(name);
+  return (type === "media" ? MEDIA_EXPOSURE_FIELDS : EXPOSURE_FIELDS).find(
+    (field) => editDistance(simplified, simplify(field.name)) <= field.tolerance || field.aliases?.includes(simplified)
+  );
+}
 
-const findIneffectiveField = (name: string) => INEFFECTIVE_FIELDS.get(simplify(name).replace(/^is/, ""));
+const findIneffectiveField = (name: string, type: RawKnowledgeInputType): IneffectiveField | undefined =>
+  (type === "media" ? MEDIA_INEFFECTIVE_FIELDS : INEFFECTIVE_FIELDS).get(simplify(name).replace(/^is/, ""));
 
 const RELATIONSHIP_ADVICE =
   "remove it. A relationship has no visibility of its own: it is hidden when one of its two ends is";
@@ -166,7 +193,7 @@ function findHidingFieldError(
   const field = path + name;
   const common = { severity: "error" as const, sourcePath: input.sourcePath, inputId, field };
 
-  const exposure = findExposureField(name);
+  const exposure = findExposureField(name, input.type);
   if (exposure) {
     return createLoaderDiagnostic({
       ...common,
@@ -179,7 +206,7 @@ function findHidingFieldError(
     });
   }
 
-  const ineffective = findIneffectiveField(name);
+  const ineffective = findIneffectiveField(name, input.type);
   if (!ineffective) return undefined;
   const requested = asBoolean(value);
   if (requested !== ineffective.hidesWhen && (requested !== undefined || allowsCustomFields)) return undefined;
@@ -254,7 +281,7 @@ export function checkFieldNames(
           recommendation:
             field === "relationships"
               ? "Declare relationships in their own JSON input of type 'relationship'."
-              : findIneffectiveField(name)
+              : findIneffectiveField(name, input.type)
                 ? "Remove it: only 'status' and 'visibility' decide whether the object is published."
                 : suggestion
                   ? `Did you mean '${suggestion}'?`
@@ -278,7 +305,7 @@ export function checkFieldNames(
 /**
  * The same protection for the other types of content (entities, collections, sources…): reports
  * the fields that look like they hide the content but do not. Other unknown fields are not
- * reported. A relationship reads neither `visibility` nor `status`, so these are refused there
+ * reported. In media, that includes the misspellings of `consentStatus` and `privacyLevel`. A relationship reads neither `visibility` nor `status`, so these are refused there
  * unless their value plainly allows publication.
  */
 export function checkHidingFields(
@@ -291,7 +318,7 @@ export function checkHidingFields(
 
   const check = (record: Record<string, unknown>, path: string, allowsCustomFields: boolean): void => {
     for (const [name, value] of Object.entries(record)) {
-      const exposure = findExposureField(name);
+      const exposure = findExposureField(name, input.type);
       if (exposure && name === exposure.name && path === "" && !isRelationship) continue;
 
       const field = path + name;
@@ -311,7 +338,7 @@ export function checkHidingFields(
               })
             : error
         );
-      } else if (publishes || (findIneffectiveField(name) && !allowsCustomFields)) {
+      } else if (publishes || (findIneffectiveField(name, input.type) && !allowsCustomFields)) {
         diagnostics.push(
           createLoaderDiagnostic({
             severity: "warning",
@@ -322,7 +349,9 @@ export function checkHidingFields(
             field,
             recommendation: isRelationship
               ? "Remove it: a relationship is published when its two ends are."
-              : "Remove it: only 'status' and 'visibility' decide whether the content is published.",
+              : input.type === "media"
+                ? "Remove it: only 'status', 'visibility', 'consentStatus' and 'privacyLevel' decide whether the media is published."
+                : "Remove it: only 'status' and 'visibility' decide whether the content is published.",
           })
         );
       }
@@ -348,8 +377,8 @@ export function checkOuterFields(input: RawKnowledgeInput): LoaderDiagnostic[] {
     for (const [name, value] of Object.entries(record)) {
       const field = path + name;
       const common = { sourcePath: input.sourcePath, inputId, field };
-      const exposure = findExposureField(name);
-      const ineffective = findIneffectiveField(name);
+      const exposure = findExposureField(name, input.type);
+      const ineffective = findIneffectiveField(name, input.type);
 
       if (exposure || ineffective) {
         let advice: string;

@@ -3,6 +3,7 @@ import { ValidationResult, ValidationIssue } from "../validation/validation-resu
 import * as codes from "../validation/validation-codes.js";
 import type { MediaAsset } from "../types/media.js";
 import { readString } from "../internal/read-field.js";
+import { findMediaClearanceIssues } from "./media-clearance.js";
 
 /**
  * Validates a MediaAsset using the Zod schema and business rules.
@@ -76,24 +77,14 @@ export function validateMediaAsset(asset: unknown): ValidationResult {
     });
   }
 
-  // Business rule: consent required but not granted is a warning for active public media
-  if (
-    a.status === "active" &&
-    a.visibility === "public" &&
-    a.consentStatus === "required"
-  ) {
-    issues.push({
-      id: `GC_MEDIA_CONSENT_REQUIRED_${a.id}`,
-      severity: "warning",
-      code: codes.GC_MEDIA_CONSENT_REQUIRED,
-      message: `Media asset '${a.id}' requires consent that has not been confirmed as granted.`,
-      objectId: a.id,
-      field: "consentStatus",
-    });
+  // Business rule: the consent and the privacy level can withhold an active public asset
+  const clearanceIssues = a.status === "active" && a.visibility === "public" ? findMediaClearanceIssues(a) : [];
+  for (const { field, code, message, recommendation } of clearanceIssues) {
+    issues.push({ id: `${code}_${a.id}`, severity: "warning", code, message, objectId: a.id, field, recommendation });
   }
 
   const valid = issues.filter((i) => i.severity === "error").length === 0;
-  const publishable = valid;
+  const publishable = valid && clearanceIssues.length === 0;
 
   return { valid, publishable, checkedAt, issues };
 }

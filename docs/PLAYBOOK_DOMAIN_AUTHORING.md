@@ -93,6 +93,19 @@ Un détartrage annuel ou semestriel prévient le déchaussement et la gingivite.
   media, except that their other unknown fields are not reported. A relationship has no visibility of
   its own: it is hidden when one of its two ends is, so `visibility: private`, `status: draft` or
   `private: true` in it are errors.
+- A media asset is published only if its consent and its privacy level allow it, whatever its
+  `visibility`. Both fields are optional; once written, they must allow publication:
+
+  | Field | Published | Not published |
+  | :--- | :--- | :--- |
+  | `consentStatus` | `"granted"`, `"not-required"` | `"required"`, `"denied"`, `"unknown"`, any other value |
+  | `privacyLevel` | `"public"` | `"sensitive"`, `"confidential"`, any other value |
+
+  Such an asset is left out of every public channel, and `geocore validate` gives the reason. If it
+  is active, public and attached to a public object, this is an error and the export is refused,
+  as for a private asset. Callers with an API key still see it: use `visibility: "private"` to hide
+  it from them too. A misspelling (`consent_status`, `privacy`) or `confidential: true` is an
+  error. **A patient photo without `consentStatus` is not blocked**: always write this field.
 - In a JSON file of the form `{ "type": "...", "content": { ... } }`, only the fields inside
   `content` are read. Write `visibility` and `status` there, in each item when `content` is a list
   (the other mandatory fields are left out here):

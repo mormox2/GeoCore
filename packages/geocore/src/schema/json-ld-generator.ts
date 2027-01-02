@@ -21,6 +21,7 @@ import { GlossaryEntry } from "../types/glossary.js";
 import { readField } from "../internal/read-field.js";
 import { collectObjectReferences } from "../metadata/exposure-policy.js";
 import { isPublicKnowledgeObject } from "../metadata/object-visibility.js";
+import { findMediaClearanceIssues } from "../media/media-clearance.js";
 import * as codes from "../validation/validation-codes.js";
 
 /** Types with a dedicated builder. */
@@ -151,12 +152,20 @@ export function generateJsonLd(input: GenerateJsonLdInput): SchemaOutput {
 
     for (const m of media) {
       const isReferenced = references.has(m.id) || m.relatedObjectIds?.includes(object.id);
-      if (m.visibility !== "public" && isReferenced) {
+      if (!isReferenced) continue;
+      // An asset that is not active yet may still be waiting for its consent.
+      const reasons =
+        m.visibility !== "public"
+          ? [`Public object "${object.id}" uses private/internal media asset: ${m.id}`]
+          : m.status === "active"
+            ? findMediaClearanceIssues(m).map((i) => `Public object "${object.id}" uses a media asset it cannot show. ${i.message}`)
+            : [];
+      if (reasons.length > 0) {
         diagnostics.push({
           id: `${codes.GC_SCHEMA_MEDIA_PRIVATE_OUTPUT}_${m.id}`,
           severity: "error",
           code: codes.GC_SCHEMA_MEDIA_PRIVATE_OUTPUT,
-          message: `Public object "${object.id}" uses private/internal media asset: ${m.id}`,
+          message: reasons.join(" "),
           sourceId: object.id,
           schemaType,
         });

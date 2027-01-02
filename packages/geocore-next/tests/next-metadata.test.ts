@@ -35,6 +35,15 @@ describe("Next.js Metadata Generator", () => {
     expect(metadata.openGraph?.images?.[0].url).toContain("scaling-before-after.jpg");
   });
 
+  it.each([{ consentStatus: "denied" as const }, { privacyLevel: "confidential" as const }])(
+    "leaves public media with %o out of the OpenGraph images",
+    (clearance) => {
+      const media = apiDatasetFixture.media.map((m) => ({ ...m, ...clearance }));
+      const metadata = generateNextMetadata(rtimidentalFixture, { ...apiDatasetFixture, media });
+      expect(metadata.openGraph?.images).toBeUndefined();
+    }
+  );
+
   describe("non-public objects", () => {
     const restricted = [
       { status: "draft" as const },
