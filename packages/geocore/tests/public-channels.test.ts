@@ -127,6 +127,8 @@ const dataset: KnowledgeDataset = {
     media("med_internal_nope", { visibility: "internal", relatedObjectIds: ["ko_pub"] }),
     media("med_private_never", { visibility: "private", relatedObjectIds: ["ko_pub"] }),
     media("med_hidden_never", { visibility: "hidden", relatedObjectIds: ["ko_pub"] }),
+    media("med_confidential_nope", { privacyLevel: "confidential", relatedObjectIds: ["ko_pub"] }),
+    media("med_denied_nope", { consentStatus: "denied", relatedObjectIds: ["ko_pub"] }),
   ],
   loadedAt: at.createdAt,
   diagnostics: [],
@@ -155,7 +157,9 @@ describe("static export of a dataset with non-public items", () => {
     for (const asset of bundle.assets) {
       expect(JSON.stringify(asset.content), asset.path).not.toMatch(/never/);
     }
-    expect(ids(json(bundle, "ko-pub").media)).toEqual(["med_draft_nope", "med_internal_nope", "med_pub"]);
+    expect(ids(json(bundle, "ko-pub").media)).toEqual([
+      "med_confidential_nope", "med_denied_nope", "med_draft_nope", "med_internal_nope", "med_pub",
+    ]);
   });
 
   it("each JSON asset holds only what relates to its object", () => {
@@ -380,6 +384,21 @@ describe("validation of private items", () => {
     expect(errorsFor({ media: [{ ...privateMedia, relatedObjectIds: ["ko_pub"] }] })).toContain(code);
     expect(errorsFor({ media: [privateMedia], objects: [object("ko_pub", { media: ["med_private"] })] })).toContain(code);
     expect(errorsFor({ media: [privateMedia], relationships: [link("r", "ko_pub", "med_private", "uses_media")] })).toContain(code);
+  });
+
+  it("reports active media without clearance attached to a public object, with the reason", () => {
+    const report = (over: Partial<MediaAsset>) =>
+      runSchemaValidationStage({
+        dataset: { ...dataset, objects: [object("ko_pub"), object("ko_other")], sources: [], citations: [], media: [media("med_a", { relatedObjectIds: ["ko_pub"], ...over })] },
+      }).issues.filter((i) => i.code === codes.GC_SCHEMA_MEDIA_PRIVATE_OUTPUT);
+
+    expect(report({ consentStatus: "denied" })).toMatchObject([{ severity: "error", objectId: "ko_pub" }]);
+    expect(report({ consentStatus: "denied" })[0].message).toContain("consentStatus: denied");
+    expect(report({ privacyLevel: "confidential" })[0].message).toContain("privacyLevel: confidential");
+    expect(report({ consentStatus: "granted", privacyLevel: "public" })).toEqual([]);
+    // A draft is not published: waiting for consent there is the normal course of things.
+    expect(report({ consentStatus: "required", status: "draft" })).toEqual([]);
+    expect(report({ consentStatus: "denied", relatedObjectIds: [] })).toEqual([]);
   });
 });
 

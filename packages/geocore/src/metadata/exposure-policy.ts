@@ -7,6 +7,7 @@ import type { MediaAsset } from "../types/media.js";
 import type { ResolvedMetadata } from "../types/metadata.js";
 import type { KnowledgeRelationship } from "../types/relationship.js";
 import { readField, readString } from "../internal/read-field.js";
+import { isRenderableMedia } from "../media/media-utils.js";
 import { isNeverExposedObject, isPublicKnowledgeObject } from "./object-visibility.js";
 
 /** Who receives the data: anyone ("public") or an authenticated/internal caller ("internal"). */
@@ -34,8 +35,9 @@ export type ExposureData = Partial<
  * `isPublicKnowledgeObject` to the rest of the dataset.
  *
  * - "public": the item is published/active and public. A citation also needs a public, active
- *   source and a public target; a relationship needs two public ends. An id the data does not
- *   know cannot be proven public, so it does not qualify.
+ *   source and a public target; a relationship needs two public ends; a media asset must not be
+ *   restricted by its `consentStatus` or `privacyLevel`. An id the data does not know cannot be
+ *   proven public, so it does not qualify.
  * - "internal": everything except `private`/`hidden` items and whatever is attached to them.
  */
 export type ExposurePolicy = {
@@ -118,7 +120,7 @@ export function createExposurePolicy(
     isPublic ? source.status === "active" && hasPublicVisibility(source) : !isNeverExposed(source);
 
   const isMediaVisible = (media: MediaAsset): boolean =>
-    isPublic ? media.status === "active" && media.visibility === "public" : !isNeverExposed(media);
+    isPublic ? isRenderableMedia(media) : !isNeverExposed(media);
 
   // Every id the data knows, split by whether it may be shown. An id used by several items is
   // shown only when all of them are visible.

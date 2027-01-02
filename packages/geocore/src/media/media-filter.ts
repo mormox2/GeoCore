@@ -1,8 +1,10 @@
 import type { MediaAsset, MediaType, MediaStatus, MediaVisibility } from "../types/media.js";
+import { isRenderableMedia } from "./media-utils.js";
 
 export type MediaFilterOptions = {
   type?: MediaType;
   status?: MediaStatus;
+  /** Exact declared visibility. Use `filterPublicMedia` for the assets that may be published. */
   visibility?: MediaVisibility;
   language?: string;
   relatedObjectId?: string;
@@ -44,11 +46,10 @@ export function filterMedia(
 }
 
 /**
- * Returns only publicly renderable media assets.
- * Active + public visibility.
+ * Returns only the media assets that may be published (see `isRenderableMedia`).
  */
 export function filterPublicMedia(assets: MediaAsset[]): MediaAsset[] {
-  return assets.filter((a) => a.status === "active" && a.visibility === "public");
+  return assets.filter(isRenderableMedia);
 }
 
 /**

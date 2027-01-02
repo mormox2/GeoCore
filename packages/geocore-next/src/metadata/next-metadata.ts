@@ -3,7 +3,7 @@ import type {
   KnowledgeDataset,
   ResolvedMetadata,
 } from "@mormo_mossaab/geocore";
-import { isNeverExposedObject, isPublicKnowledgeObject, resolveMetadata } from "@mormo_mossaab/geocore";
+import { isNeverExposedObject, isPublicKnowledgeObject, isRenderableMedia, resolveMetadata } from "@mormo_mossaab/geocore";
 import { toOpenGraphLocale } from "./og-locale.js";
 import { resolveRobots, type NextRobots } from "./robots.js";
 
@@ -149,8 +149,7 @@ export function generateNextMetadata(
     const linkedMedia = dataset.media.filter(
       (m) =>
         m.relatedObjectIds?.includes(object.id) &&
-        m.status === "active" &&
-        m.visibility === "public" &&
+        isRenderableMedia(m) &&
         (m.type === "image" || m.type === "diagram" || m.type === "screenshot")
     );
 

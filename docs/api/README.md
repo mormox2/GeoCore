@@ -70,7 +70,7 @@ the reverse proxy when the API is public.
 | `GET /api/prompt-context/:id` | — / key for internal | The same context formatted as a Markdown prompt (`text/plain`). |
 | `GET /api/citations?targetId=&sourceId=` · `GET /api/citations/:id` | — / key for internal | Citations. |
 | `GET /api/sources` · `GET /api/sources/:id` | — / key for internal | Bibliographic sources. |
-| `GET /api/media` · `GET /api/media/:id` | — / key for internal | Media assets. |
+| `GET /api/media` · `GET /api/media/:id` | — / key for internal | Media assets. Without a key, the ones whose `consentStatus` or `privacyLevel` forbids publication are left out. |
 | `GET /api/validate?mode=public\|internal` | key | Full validation report (lists drafts, so never public). |
 
 ### CORS

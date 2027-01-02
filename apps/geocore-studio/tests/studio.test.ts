@@ -245,12 +245,17 @@ Corps.`;
     // Read from the loader's source, so that a name added there without its Studio
     // counterpart fails here.
     const loaderSource = fs.readFileSync(path.join(studioDir, "../../packages/geocore/src/loader/field-names.ts"), "utf-8");
-    const ineffectiveNames = [...loaderSource.matchAll(/\["([a-z]+)", \{ hidesWhen:/g)].map((m) => m[1]);
+    const listOf = (constant: string) => new RegExp(`const ${constant} = new Map[^]*?\\n\\]\\);`).exec(loaderSource)![0];
+    const namesIn = (list: string) => [...list.matchAll(/\["([a-z]+)", \{ hidesWhen:/g)].map((m) => m[1]);
+    const ineffectiveNames = namesIn(listOf("INEFFECTIVE_FIELDS"));
+    // Only read in media files, which the Studio does not edit.
+    const mediaOnlyNames = namesIn(listOf("MEDIA_INEFFECTIVE_FIELDS"));
     const exposureNames = [...loaderSource.matchAll(/\{ name: "([a-z]+)", tolerance: \d \}/g)].map((m) => m[1]);
 
     it("finds the names in the loader's source", () => {
       expect(ineffectiveNames).toEqual(expect.arrayContaining(["draft", "private", "visible"]));
-      expect(ineffectiveNames).toHaveLength(loaderSource.match(/hidesWhen: (true|false)/g)!.length);
+      expect(mediaOnlyNames).toContain("confidential");
+      expect(ineffectiveNames.length + mediaOnlyNames.length).toBe(loaderSource.match(/hidesWhen: (true|false)/g)!.length);
       expect(exposureNames).toEqual(["visibility", "status"]);
     });
 
@@ -260,6 +265,13 @@ Corps.`;
       expect(studioStage(document("visiblity: private"))).toMatchObject({ status: "error", msg: expect.stringContaining("« visibility: private »") });
       const { status: _status, ...withoutStatus } = base;
       expect(studioStage(document("statut: draft", withoutStatus))).toMatchObject({ status: "error", msg: expect.stringContaining("« status: draft »") });
+    });
+
+    it("accepts the names that only matter in a media file, like the loader", () => {
+      for (const name of mediaOnlyNames) {
+        expect(expectSameVerdict(document(`${name}: true`)), name).toBe(0);
+        expect(expectSameVerdict(document(`metadata:\n  ${name}: true`)), name).toBe(0);
+      }
     });
 
     it("accepts 'draft: false' and the like", () => {

@@ -95,19 +95,19 @@ La fonction `verifyAnswerGrounding` compare toute réponse avec le package de co
 
 | Workspace / Module | Fichiers de Tests | Tests Exécutés | Statut |
 |---|---|---|---|
-| `@mormo_mossaab/geocore` (Core Engine) | 99 fichiers | 1057 tests | ✅ |
+| `@mormo_mossaab/geocore` (Core Engine) | 100 fichiers | 1095 tests | ✅ |
 | `@mormo_mossaab/geocore-ai` (RAG Context) | 3 fichiers | 52 tests | ✅ |
-| `@mormo_mossaab/geocore-cli` (CLI Tools) | 22 fichiers | 156 tests | ✅ |
+| `@mormo_mossaab/geocore-cli` (CLI Tools) | 22 fichiers | 159 tests | ✅ |
 | `@mormo_mossaab/geocore-db` (Database) | 6 fichiers | 65 tests | ✅ |
-| `@mormo_mossaab/geocore-next` (Next.js Layer) | 3 fichiers | 40 tests | ✅ |
+| `@mormo_mossaab/geocore-next` (Next.js Layer) | 3 fichiers | 42 tests | ✅ |
 | `@mormo_mossaab/geocore-server` (HTTP REST) | 2 fichiers | 93 tests | ✅ |
 | `@mormo_mossaab/geocore-vector` (Vector Engine) | 2 fichiers | 40 tests | ✅ |
-| `@geocore/studio` (Web Studio IDE) | 1 fichier | 51 tests | ✅ |
+| `@geocore/studio` (Web Studio IDE) | 1 fichier | 52 tests | ✅ |
 | `@geocore/site` (Landing Page) | 1 fichier | 42 tests | ✅ |
 | `examples/nextjs-app` (Reference App) | 1 fichier | 20 tests | ✅ |
 | `examples/rtimidental` (Domaine Dentaire) | 1 fichier | 6 tests | ✅ |
 | `examples/dawajinpro` (Domaine Avicole) | 1 fichier | 9 tests | ✅ |
-| **TOTAL MONOREPO** | **142 fichiers** | **1631 tests** | ✅ |
+| **TOTAL MONOREPO** | **143 fichiers** | **1675 tests** | ✅ |
 
 ---
 
@@ -162,6 +162,7 @@ Même méthode : chaque défaut est reproduit avant correction, puis rejoué sur
 - **Champs sans effet** (corrigé après l'audit) : `draft: true`, `private: true`, `visible: false` et leurs équivalents, qui ne donnaient qu'un avertissement, sont des erreurs (`GC_LOADER_FIELD_INEFFECTIVE`) en Markdown comme en JSON. L'objet n'est pas chargé et le message indique le champ à écrire (`status: draft`, `visibility: private`). `draft: false` ne donne qu'un avertissement.
 - **Champs à côté de `content`** (corrigé après l'audit) : dans un fichier JSON `{ "type", "content" }`, un `visibility`, un `status` ou un `private` écrit à côté de `content` était ignoré sans message et le contenu pouvait être publié. C'est une erreur (`GC_LOADER_FIELD_MISPLACED`) pour tous les types ; les autres champs inconnus donnent un avertissement.
 - **Champs sans effet, tous types** (corrigé après l'audit) : `private: true` ou `visiblity: private` dans une entité, une collection, un terme de taxonomie, une entrée de glossaire, une source, une citation ou un média était ignoré sans message et le contenu était publié. Ce sont des erreurs, comme pour les objets. Une relation n'a pas de visibilité propre : elle est masquée quand l'une de ses deux extrémités l'est.
+- **Consentement et confidentialité des médias** (corrigé après l'audit) : un média `visibility: public` était publié même avec `consentStatus: denied` ou `privacyLevel: confidential`. Il est désormais retiré de tous les canaux publics, et l'export est refusé s'il est rattaché à un objet public. Seuls `granted` et `not-required` d'une part, `public` d'autre part, autorisent la publication. Un média sans ces champs n'est pas bloqué.
 - **Stockage SQL** : visibilité respectée, collections, taxonomie et glossaire enregistrés, synchronisation complète et suppression des enregistrements périmés.
 - **Serveur et Next.js** : `405` avec `Allow`, `400` pour une URL mal formée, `nosniff`, pages non publiques en `noindex`.
 - **Dépendances** : `zod` 4 ; `npm audit` : 0 vulnérabilité (3 auparavant).
